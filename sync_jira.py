@@ -18,6 +18,7 @@ from etl import fetch_odata_entity, get_feed_configuration
 SNAPSHOT_PATH = Path(os.environ.get("JIRA_SNAPSHOT_PATH", APP_DIR / "jira_snapshot.duckdb"))
 ENTITIES = {"issues": "Issues", "comments": "Comments", "history": "History",
             "categorias": "Categorias", "subtarefas": "Subtarefas", "palavras_chave": "Palavras-chave"}
+PROCEDURES_ENTITIES = {key: ENTITIES[key] for key in ("issues", "history")}
 
 
 def _fetch_entity(entity, url):
@@ -30,7 +31,7 @@ def sync_snapshot(progress_callback=None):
     frames = {}
     report = {}
     completed = 0
-    total = len(ENTITIES) * 2
+    total = len(ENTITIES) + len(PROCEDURES_ENTITIES)
 
     def progress(message):
         if progress_callback:
@@ -38,16 +39,17 @@ def sync_snapshot(progress_callback=None):
 
     with ThreadPoolExecutor(max_workers=3, thread_name_prefix="jira-odata") as pool:
         for feed in ("regras", "procedimentos"):
+            entities = ENTITIES if feed == "regras" else PROCEDURES_ENTITIES
             try:
                 url, _ = get_feed_configuration(feed)
             except RuntimeError:
                 report[feed] = {"state": "not_configured"}
-                completed += len(ENTITIES)
+                completed += len(entities)
                 progress(f"Feed de {feed} nÃ£o configurado; seguindo com os demais dados.")
                 continue
             counts, errors = {}, []
             jobs = {pool.submit(_fetch_entity, entity, url): (table, entity)
-                    for table, entity in ENTITIES.items()}
+                    for table, entity in entities.items()}
             for future in as_completed(jobs):
                 table, entity = jobs[future]
                 progress(f"Atualizando {feed}: {entity}â€¦")

@@ -24,6 +24,20 @@ python -m venv .venv
 
 A aplicação fica disponível em `http://127.0.0.1:8060`.
 
+## Consultar demandas de Procedimentos
+
+A URL Appfire de Procedimentos fica no arquivo local `.procedimentos-feed-url`, ignorado pelo Git. O botão **Atualizar dados** lê esse feed e inclui os itens de PDC na aba **Etapas gerais**. O filtro **Espaço** dessa aba alterna entre Regras, Procedimentos e Ambos; as demais abas continuam com dados de Regras. Na hospedagem, configure `JIRA_PROCEDIMENTOS_FEED_URL` no ambiente do servidor.
+
+Quando há itens de Procedimentos no período selecionado, **Etapas gerais** mostra suas chaves com o selo de origem **Procedimentos**. Os tickets de teste conhecidos (`PDC-1`, `PDC-7` e `PDC-8`) recebem também o selo **Teste** quando entram no escopo da tela. A lista pode ser alterada pela variável `JIRA_TEST_ISSUE_KEYS` (chaves separadas por vírgula; valor vazio para desativar). Itens de teste identificados continuam incluídos nos totais.
+
+No terminal PowerShell, dentro desta pasta, execute:
+
+```powershell
+.\.venv\Scripts\python.exe .\consultar_demandas_procedimentos.py
+```
+
+O comando lê a entidade `Issues` diretamente do Appfire e mostra a chave e o tipo de todas as issues retornadas pelo JQL do conector. O título também aparece quando o campo `Resumo` está selecionado no conector. Ele não grava snapshot nem modifica a base do dashboard. A consulta pode demorar conforme o tamanho e o tempo de resposta do feed. Se o Appfire devolver páginas vazias continuamente, a leitura para após três minutos sem novos registros, sem concluir que o projeto não tem issues. Para esperar mais tempo, acrescente `--max-wait 600` ao comando.
+
 ## Dados e segurança
 
 Credenciais, tokens, snapshots do Jira e cache de membros não são versionados. Configure as credenciais como variáveis de ambiente no servidor. Nunca envie esses valores ao repositório.

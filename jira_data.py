@@ -20,6 +20,8 @@ LOCAL_ZONE = ZoneInfo("America/Sao_Paulo")
 QUEUE_STATUSES = {"aberto", "to do", "tarefas pendentes", "backlog", "radar", "aguardando analise"}
 CLOSED_STATUSES = {"done", "finalizado", "concluido", "resolvido"}
 SCOPE_TYPES = {"registro de demanda": "Demandas", "consulta tecnica": "Consultas técnicas"}
+TEST_ISSUE_KEYS = {key.strip().upper() for key in
+                   os.environ.get("JIRA_TEST_ISSUE_KEYS", "PDC-1,PDC-7,PDC-8").split(",") if key.strip()}
 
 
 def text(value):
@@ -172,7 +174,7 @@ def build_items(raw_issues, history, comments, subtasks, feed, as_of, team_scope
         allowed_accounts = team_scope["account_ids"]
         allowed_names = {normal(name) for name in team_scope["users"].values()}
         # Itens sem responsável continuam visíveis; responsáveis externos são excluídos.
-        if owner and owner_account_id not in allowed_accounts and normal(owner) not in allowed_names:
+        if feed == "regras" and owner and owner_account_id not in allowed_accounts and normal(owner) not in allowed_names:
             continue
         resolution = normal(raw.get("resolucao"))
         cancelled = "cancel" in resolution or "cancel" in normal(status)
@@ -217,6 +219,7 @@ def build_items(raw_issues, history, comments, subtasks, feed, as_of, team_scope
         days, complete_history = status_durations(item_history, created, resolved) if closed else ({}, False)
         result.append(dict(
             id=f"{feed}:{key}", key=key, title=text(raw.get("resumo")) or "Título não encontrado",
+            is_test=key.upper() in TEST_ISSUE_KEYS,
             kind=kind, topic="Regras" if feed == "regras" else "PdC", owner=owner or None,
             categories=sorted(categories_by_key[key]),
             owner_account_id=owner_account_id or None,

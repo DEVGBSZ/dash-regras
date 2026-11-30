@@ -6,8 +6,15 @@ from functools import lru_cache
 from jira_data import LOCAL_ZONE, get_data
 
 
-def get_dataset(mode="real"):
-    return demonstration_data() if mode == "demo" else get_data()
+def get_dataset(mode="real", source="regras"):
+    data = demonstration_data() if mode == "demo" else get_data()
+    if source == "ambos":
+        return data
+    topic = "PdC" if source == "procedimentos" else "Regras"
+    raw_count = data.get("feeds", {}).get(source, {}).get("counts", {}).get(
+        "issues", data.get("raw_count", 0) if source == "regras" else 0)
+    return {**data, "items": [item for item in data["items"] if item.get("topic") == topic],
+            "raw_count": raw_count}
 
 
 @lru_cache(maxsize=1)

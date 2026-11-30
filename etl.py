@@ -29,6 +29,7 @@ FEED_URL_ENV_VARS = {
     "regras": "JIRA_REGRAS_FEED_URL",
     "procedimentos": "JIRA_PROCEDIMENTOS_FEED_URL",
 }
+PROCEDURES_LOCAL_FEED_FILE = Path(__file__).resolve().parent / ".procedimentos-feed-url"
 FEED_DATABASE_PATHS = {
     "regras": DUCKDB_PATH,
     "procedimentos": PROCEDURES_DUCKDB_PATH,
@@ -54,6 +55,8 @@ def get_feed_configuration(feed_name: str):
         raise ValueError(f"Feed Jira desconhecido: {name}")
 
     feed_url = os.environ.get(FEED_URL_ENV_VARS[name], "").strip()
+    if not feed_url and name == "procedimentos" and PROCEDURES_LOCAL_FEED_FILE.is_file():
+        feed_url = PROCEDURES_LOCAL_FEED_FILE.read_text(encoding="utf-8").strip()
     if not feed_url and name == "regras":
         feed_url = LEGACY_RULES_FEED_URL
     if not feed_url:

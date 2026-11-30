@@ -6,7 +6,7 @@ import dash_bootstrap_components as dbc
 from dash import Dash, Input, Output, State, ctx, dcc, html, no_update
 
 from dashboard import dashboard_layout, register_callbacks, sidebar_layout
-from jira_data import get_data
+from demo_data import get_dataset
 from jira_refresh import refresh_state, start_refresh
 
 
@@ -25,7 +25,7 @@ server = app.server
 
 
 def serve_layout():
-    data = get_data()
+    data = get_dataset()
     version = data["synced_at"].isoformat() if data.get("synced_at") else "sem-versao"
     stamp = data["synced_at"].strftime("%d/%m/%Y às %H:%M") if data.get("synced_at") else "não disponível"
     team_scope = data.get("team_scope", {})

@@ -20,9 +20,11 @@ Este é o manual do dashboard novo, publicado a partir do repositório `DEVGBSZ/
 
 `AUDITORIA_JIRA.md` detalha os mapeamentos e lacunas dos campos do Jira. `README.md` descreve a configuração inicial e as fontes de cartas.
 
+A URL do feed de Procedimentos está cadastrada no arquivo local `.procedimentos-feed-url`, ignorado pelo Git. `consultar_demandas_procedimentos.py` lê esse arquivo para listar demandas no terminal. A sincronização do dashboard usa essa URL local quando `JIRA_PROCEDIMENTOS_FEED_URL` não estiver configurada. Na hospedagem, configure a variável de ambiente.
+
 ## Fluxo de dados e sincronização
 
-1. `sync_jira.py` consulta `Issues`, `Comments`, `History`, `Categorias`, `Subtarefas` e `Palavras-chave` dos feeds configurados. Regras usa o endpoint padrão ou `JIRA_REGRAS_FEED_URL`; Procedimentos requer `JIRA_PROCEDIMENTOS_FEED_URL`.
+1. `sync_jira.py` consulta `Issues`, `Comments`, `History`, `Categorias`, `Subtarefas` e `Palavras-chave` de Regras. Para Procedimentos, consulta `Issues` e `History`, necessários aos indicadores de Etapas gerais. Regras usa o endpoint padrão ou `JIRA_REGRAS_FEED_URL`; Procedimentos usa `JIRA_PROCEDIMENTOS_FEED_URL` ou o arquivo local ignorado pelo Git.
 2. O snapshot novo é montado em arquivo temporário e substitui `jira_snapshot.duckdb` somente após a escrita completa. A falta de issues interrompe a troca para preservar a base anterior.
 3. `jira_data.get_data()` lê o snapshot, interpreta datas, situação, responsáveis, participantes, andamento e comentários. Se o snapshot novo não existe, há leitura de compatibilidade do `jira.duckdb` da pasta pai.
 4. `team_members.py` limita a exibição de nomes ao escopo autorizado. Sem um cache válido de equipes, o dashboard mostra um aviso e não libera os nomes.
@@ -34,6 +36,10 @@ O estado da atualização e os caches de renderização ficam na memória do pro
 ## Interface atual
 
 As abas principais são **Etapas gerais**, **O que está rolando**, **O que está próximo** e **Resultados**. O painel lateral reúne Consultas na fila, Pendências Aneel, Cartas, tema claro/escuro e sincronização.
+
+Em **Etapas gerais**, o filtro **Espaço** alterna entre Regras, Procedimentos e Ambos. Os totais, o gráfico histórico, os destaques de demandas e a exportação Excel respeitam essa seleção. As outras abas permanecem restritas a Regras.
+
+Quando o período contém itens de Procedimentos, a faixa abaixo dos totais exibe a chave, o título e o selo de origem de cada item PDC. A propriedade `is_test` é definida por `JIRA_TEST_ISSUE_KEYS`, cujo padrão lista `PDC-1,PDC-7,PDC-8`; não se infere teste pela idade do ticket nem pelo projeto. Itens de teste são sinalizados, mas continuam incluídos nos indicadores.
 
 Em **O que está rolando**, as colunas Em desenvolvimento, Atrasado e Finalizado aparecem em **Visão geral** (listas expansíveis) ou **Cards**. O seletor **Ordenar por** no cabeçalho dessas colunas oferece **Data de criação** e **Data fim**; Data fim usa a distância do prazo ao momento atual e deixa itens sem prazo por último. O filtro geral **Preferência** oferece Mais recentes, Tipo, Responsável, Complexidade, Progresso e Código do ticket. A opção Prazo regulatório foi removida desse filtro para evitar conflito com a ordenação do quadro.
 

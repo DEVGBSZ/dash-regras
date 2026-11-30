@@ -119,7 +119,7 @@ def process_for_item(item):
     return "Outros / sem classificação"
 
 
-def process_history_figure(items, theme="light"):
+def process_history_figure(items, theme="light", height=225):
     process_colors = {
         "Cartas / Ofícios": "#91C7CD",
         "PdCs": "#542788",
@@ -136,7 +136,7 @@ def process_history_figure(items, theme="light"):
     months = sorted({month for month, _ in counts})
     present_processes = [process for process in process_colors
                          if any(counts[(month, process)] for month in months)]
-    fig = base_figure(height=225, theme=theme)
+    fig = base_figure(height=height, theme=theme)
     for process in present_processes:
         values = [counts[(month, process)] for month in months]
         fig.add_bar(name=process, x=months, y=values, marker_color=chart_color(process_colors[process], theme),
@@ -144,7 +144,7 @@ def process_history_figure(items, theme="light"):
     if not counts:
         fig.add_annotation(text="Nenhum item com data de criação no período selecionado.",
                            x=.5, y=.5, xref="paper", yref="paper", showarrow=False)
-    fig.update_layout(barmode="stack", height=225, margin=dict(l=50, r=16, t=48, b=42),
+    fig.update_layout(barmode="stack", height=height, margin=dict(l=50, r=16, t=48, b=42),
                       legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="left", x=0))
     fig.update_xaxes(title="Mês de abertura", type="category")
     highest_month = max((sum(counts[(month, process)] for process in present_processes)
@@ -192,14 +192,36 @@ def general_stages_view(data, period="year", year=None, month=None, theme="light
         ("Pendências Aneel", pending_aneel, "Aguardando Aneel", "pending", "fa-clock"),
         ("Cartas", letters, "Ações em destaque", "cards", "fa-envelope"),
     ]
+    procedure_items = sorted((item for item in items if item.get("topic") == "PdC"),
+                             key=lambda item: item.get("created") or datetime.min.replace(tzinfo=LOCAL_ZONE),
+                             reverse=True)
+    test_count = sum(item.get("is_test", False) for item in procedure_items)
     return html.Div([
         html.Div(columns, className="general-stages-grid"),
+        html.Div([
+            html.Div([
+                html.Strong("Itens de Procedimentos no período"),
+                badge(f"Regras: {len(items) - len(procedure_items)}", "blue") if len(items) > len(procedure_items) else None,
+                badge(f"Procedimentos: {len(procedure_items)}", "purple"),
+                badge(f"{test_count} de teste", "orange") if test_count else None,
+            ], className="general-origin-summary"),
+            html.Div([
+                html.A([
+                    html.Strong(item["key"]),
+                    html.Span(item["title"], className="general-origin-title"),
+                    badge("Procedimentos", "purple"),
+                    badge("Teste", "orange") if item.get("is_test") else None,
+                ], href=f"{JIRA_BASE_URL}/browse/{item['key']}", target="_blank", rel="noopener noreferrer",
+                    className="general-origin-item", title=item["title"])
+                for item in procedure_items
+            ], className="general-origin-list"),
+        ], className="general-origin-panel") if procedure_items else None,
         html.Section([
             html.Div([icon("fa-chart-line"), html.H3("Evolução histórica de criação por processo")],
                      className="process-history-title"),
-            dcc.Graph(figure=process_history_figure(items, theme), responsive=True,
+            dcc.Graph(figure=process_history_figure(items, theme, 190 if procedure_items else 225), responsive=True,
                       config={"displayModeBar": False}, className="process-history-chart",
-                      style={"height": "225px"}),
+                      style={"height": "190px" if procedure_items else "225px"}),
         ], className="process-history-panel"),
         html.Div([
             html.Button([icon(symbol), html.Span([html.Strong(label), html.Small(detail)]),
@@ -667,7 +689,6 @@ def sidebar_window(data, view):
         ])
     letters = data.get("letters", [])
     return html.Div([
-        html.P(f"{len(letters)} cartas", className="muted"),
         html.Div([html.Article([
             badge(letter["status"], letter["tone"]), html.H3(letter["title"]), html.P(letter["description"]),
             html.Dl([
@@ -677,7 +698,8 @@ def sidebar_window(data, view):
                                        ("Envio previsto", "planned_send"), ("Prazo regulatório", "regulatory_deadline"))
                   if letter.get(field)]
             ], className="letter-details"),
-        ], className="letter-window-card") for letter in letters], className="sidebar-window-grid") if letters else
+        ], className="letter-window-card", **{"data-letter-title": letter["title"],
+                                             "data-letter-process": letter.get("process") or ""}) for letter in letters], className="sidebar-window-grid") if letters else
         html.P("Nenhum registro foi encontrado na aba Acompanhamento Cartas do SharePoint."),
     ])
 
@@ -843,6 +865,13 @@ def dashboard_layout(data):
                               html.H2("Etapas gerais", className="section-title"),
                               html.P("Distribuição pelo status atual dos itens criados no período selecionado.", className="muted")]),
                     html.Div([
+                        html.Div([html.Label("Espaço", htmlFor="general-stages-source"), dcc.Dropdown(
+                            id="general-stages-source", options=[
+                                {"label": "Regras", "value": "regras"},
+                                {"label": "Procedimentos", "value": "procedimentos"},
+                                {"label": "Ambos", "value": "ambos"},
+                            ], value="regras", clearable=False, searchable=False,
+                        )]),
                         html.Div([html.Label("Período", htmlFor="general-stages-period"), dcc.Dropdown(
                             id="general-stages-period", options=[
                                 {"label": "Ano inteiro", "value": "year"},
@@ -928,6 +957,15 @@ def dashboard_layout(data):
                 html.Button("×", id="letters-dialog-close", className="letters-dialog-close",
                             title="Fechar", **{"aria-label": "Fechar cartas"}),
             ], className="letters-dialog-header"),
+            html.Div([
+                html.P(f"{len(data.get('letters', []))} cartas", id="letters-dialog-count", className="muted"),
+                html.Label("Buscar cartas por título ou número do processo", htmlFor="letters-dialog-search",
+                           className="visually-hidden"),
+                dcc.Input(id="letters-dialog-search", type="search", placeholder="Buscar título ou número do processo",
+                          autoComplete="off"),
+            ], className="letters-dialog-toolbar"),
+            html.P("Nenhuma carta encontrada para esta pesquisa.", id="letters-dialog-empty", hidden=True,
+                   className="letters-dialog-empty"),
             html.Div(sidebar_window(data, "cards"), id="letters-dialog-body",
                      className="letters-dialog-body"),
         ], id="letters-dialog", className="letters-dialog"),
@@ -940,13 +978,16 @@ EXPORT_TABS = {"general": "Etapas gerais", "ongoing": "O que está rolando",
 
 
 def export_selection(tab, mode, kind, owner, order, query, view, period, year, month,
-                     resolution, result_range, role, timeline_year):
+                     resolution, result_range, role, timeline_year, general_source):
     from excel_report import write_report
 
     data = get_dataset(mode)
     filters = [("Fonte", data["source"]), ("Atualização da base", data.get("synced_at"))]
     allocations = None
     if tab == "general":
+        data = get_dataset(mode, general_source or "regras")
+        filters.append(("Espaço", {"regras": "Regras", "procedimentos": "Procedimentos",
+                                   "ambos": "Ambos"}.get(general_source, "Regras")))
         years = general_stage_years(data)
         year = year or (years[0] if years else datetime.now(LOCAL_ZONE).year)
         months = general_stage_months(data, year)
@@ -1004,11 +1045,12 @@ def export_selection(tab, mode, kind, owner, order, query, view, period, year, m
 
 
 def register_callbacks(app):
-    @app.callback(Output("letters-dialog-body", "children"),
+    @app.callback(Output("letters-dialog-body", "children"), Output("letters-dialog-count", "children"),
                   Input("jira-data-version", "data"), Input("data-mode", "data"),
                   prevent_initial_call=True)
     def refresh_letters_modal(version, mode):
-        return sidebar_window(get_dataset(mode), "cards")
+        data = get_dataset(mode)
+        return sidebar_window(data, "cards"), f"{len(data.get('letters', []))} cartas"
 
     @app.callback(Output("export-workbook", "data"), Input("export-tab", "n_clicks"),
                   Input("export-timeline", "n_clicks"), State("activity-tabs", "value"),
@@ -1017,25 +1059,27 @@ def register_callbacks(app):
                   State("general-stages-period", "value"), State("general-stages-year", "value"),
                   State("general-stages-month", "value"), State("results-month", "value"),
                   State("result-range", "value"), State("allocation-role", "value"),
-                  State("timeline-year", "value"), prevent_initial_call=True)
+                  State("timeline-year", "value"), State("general-stages-source", "value"), prevent_initial_call=True)
     def download_selection(clicks, timeline_clicks, *selection):
         return export_selection(*selection)
 
     @app.callback(Output("general-stages-year", "options"), Output("general-stages-year", "value"),
                   Input("jira-data-version", "data"), Input("data-mode", "data"),
+                  Input("general-stages-source", "value"),
                   State("general-stages-year", "value"))
-    def refresh_general_stage_years(version, mode, current):
-        years = general_stage_years(get_dataset(mode))
+    def refresh_general_stage_years(version, mode, source, current):
+        years = general_stage_years(get_dataset(mode, source or "regras"))
         selected = int(current) if current is not None and int(current) in years else (years[0] if years else None)
         return [{"label": str(year), "value": year} for year in years], selected
 
     @app.callback(Output("general-stages-month", "options"), Output("general-stages-month", "value"),
                   Input("general-stages-year", "value"), Input("jira-data-version", "data"),
-                  Input("data-mode", "data"), State("general-stages-month", "value"))
-    def refresh_general_stage_months(year, version, mode, current):
+                  Input("data-mode", "data"), Input("general-stages-source", "value"),
+                  State("general-stages-month", "value"))
+    def refresh_general_stage_months(year, version, mode, source, current):
         if year is None:
             return [], None
-        months = general_stage_months(get_dataset(mode), year)
+        months = general_stage_months(get_dataset(mode, source or "regras"), year)
         selected = int(current) if current is not None and int(current) in months else (months[0] if months else None)
         options = [{"label": f"{MONTH_LABELS[month]} / {year}", "value": month} for month in months]
         return options, selected
@@ -1043,9 +1087,10 @@ def register_callbacks(app):
     @app.callback(Output("general-stages-content", "children"),
                   Input("general-stages-period", "value"), Input("general-stages-year", "value"),
                   Input("general-stages-month", "value"), Input("data-mode", "data"),
-                  Input("jira-data-version", "data"), Input("theme-preference", "data"))
-    def update_general_stages(period, year, month, mode, version, theme):
-        return general_stages_view(get_dataset(mode), period or "year", year, month, theme or "light")
+                  Input("jira-data-version", "data"), Input("theme-preference", "data"),
+                  Input("general-stages-source", "value"))
+    def update_general_stages(period, year, month, mode, version, theme, source):
+        return general_stages_view(get_dataset(mode, source or "regras"), period or "year", year, month, theme or "light")
 
     app.clientside_callback(
         "function(period) { return period === 'year'; }",
@@ -1157,11 +1202,14 @@ def register_callbacks(app):
                   Input({"type": "person-button", "name": ALL}, "n_clicks"), Input("allocation-chart", "clickData"),
                   Input({"type": "issue-button", "key": ALL}, "n_clicks"), Input("data-mode", "data"), Input("jira-data-version", "data"),
                   Input({"type": "sidebar-open", "view": ALL}, "n_clicks"), Input({"type":"lane-open", "lane":ALL}, "n_clicks"), Input("native-issue-click", "data"),
-                  State("allocation-role", "value"), State("activity-tabs", "value"), State("results-month", "value"), State("result-range", "value"), State("item-kind", "value"), State("owner-filter", "value"), State("sort-items", "value"), State("kanban-search", "value"), State("ongoing-board-order", "value"), prevent_initial_call=True)
-    def select_details(person_clicks, chart_click, issue_clicks, mode, version, sidebar_clicks, lane_clicks, native_click, role, tab, month, result_range, kind, owner, order, query, board_order):
+                  State("allocation-role", "value"), State("activity-tabs", "value"), State("results-month", "value"), State("result-range", "value"), State("item-kind", "value"), State("owner-filter", "value"), State("sort-items", "value"), State("kanban-search", "value"), State("ongoing-board-order", "value"), State("general-stages-source", "value"), prevent_initial_call=True)
+    def select_details(person_clicks, chart_click, issue_clicks, mode, version, sidebar_clicks, lane_clicks, native_click, role, tab, month, result_range, kind, owner, order, query, board_order, general_source):
         if ctx.triggered_id in ("data-mode", "jira-data-version"):
             return False, "", []
         data, triggered = get_dataset(mode), ctx.triggered_id
+        if (isinstance(triggered, dict) and triggered.get("type") == "sidebar-open"
+                and triggered.get("view", "").startswith("general-")):
+            data = get_dataset(mode, general_source or "regras")
         if triggered == "native-issue-click" and native_click:
             triggered = {"type": "issue-button", "key": native_click["key"]}
         if isinstance(triggered, dict):
