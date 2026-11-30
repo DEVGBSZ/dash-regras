@@ -41,8 +41,10 @@ def _progress(message, completed, total):
 def _refresh():
     failures = []
     try:
-        sync_snapshot(lambda message, completed, total: _set_state(
+        report = sync_snapshot(lambda message, completed, total: _set_state(
             progress=round((completed / total * 72) if total else 0), message=message))
+        if report.get("procedimentos", {}).get("state") == "not_configured":
+            failures.append("Procedimentos (URL do feed não configurada)")
     except Exception as error:
         failures.append(f"Jira ({type(error).__name__})")
 
