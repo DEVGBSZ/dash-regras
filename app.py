@@ -19,7 +19,7 @@ app = Dash(
         dbc.themes.BOOTSTRAP,
         "https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css",
     ],
-    title="Protótipo | Central da Área",
+    title="Dashboard de Demandas de Regras e PdC's",
 )
 server = app.server
 
