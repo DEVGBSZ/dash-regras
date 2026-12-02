@@ -19,9 +19,8 @@ ROOT = Path(__file__).resolve().parent
 LOCAL_ZONE = ZoneInfo("America/Sao_Paulo")
 QUEUE_STATUSES = {"aberto", "to do", "tarefas pendentes", "backlog", "radar", "aguardando analise"}
 CLOSED_STATUSES = {"done", "finalizado", "concluido", "resolvido"}
-SCOPE_TYPES = {"registro de demanda": "Demandas", "consulta tecnica": "Consultas técnicas"}
-TEST_ISSUE_KEYS = {key.strip().upper() for key in
-                   os.environ.get("JIRA_TEST_ISSUE_KEYS", "PDC-1,PDC-7,PDC-8").split(",") if key.strip()}
+SCOPE_TYPES = {"registro de demanda": "Demandas", "consulta tecnica": "Consultas técnicas",
+               "estudo": "Estudos"}
 
 
 def text(value):
@@ -219,7 +218,6 @@ def build_items(raw_issues, history, comments, subtasks, feed, as_of, team_scope
         days, complete_history = status_durations(item_history, created, resolved) if closed else ({}, False)
         result.append(dict(
             id=f"{feed}:{key}", key=key, title=text(raw.get("resumo")) or "Título não encontrado",
-            is_test=key.upper() in TEST_ISSUE_KEYS,
             kind=kind, topic="Regras" if feed == "regras" else "PdC", owner=owner or None,
             categories=sorted(categories_by_key[key]),
             owner_account_id=owner_account_id or None,
@@ -255,7 +253,7 @@ def invalidate_cache():
 
 @lru_cache(maxsize=2)
 def _load(path, modified, letters_signature):
-    result = dict(items=[], feeds={}, synced_at=None, source="Jira / Appfire", errors=[], raw_count=0,
+    result = dict(items=[], studies=[], feeds={}, synced_at=None, source="Jira / Appfire", errors=[], raw_count=0,
                   letters=load_letters())
     team_scope = load_team_scope()
     if team_scope:
@@ -288,12 +286,15 @@ def _load(path, modified, letters_signature):
             for feed, prefix in feeds:
                 issues = rows(con, prefix + "issues", tables)
                 result["raw_count"] += len(issues)
-                result["items"].extend(build_items(issues, rows(con, prefix + "history", tables),
+                built = build_items(issues, rows(con, prefix + "history", tables),
                     rows(con, prefix + "comments", tables), rows(con, prefix + "subtarefas", tables),
-                    feed, as_of, team_scope, rows(con, prefix + "categorias", tables)))
+                    feed, as_of, team_scope, rows(con, prefix + "categorias", tables))
+                result["items"].extend(item for item in built if item["kind"] != "Estudos")
+                result["studies"].extend(item for item in built if item["kind"] == "Estudos")
                 for missing in result["feeds"][feed].get("errors", []):
                     result["errors"].append(f"Não foi possível consultar {missing} no feed {feed}; os indicadores relacionados estão incompletos.")
     except duckdb.Error:
         result["items"] = []
+        result["studies"] = []
         result["errors"].append("Não foi possível ler a base Jira. Confira a sincronização e se o arquivo está disponível.")
     return result

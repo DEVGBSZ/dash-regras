@@ -39,7 +39,7 @@ As abas principais são **Etapas gerais**, **O que está rolando**, **O que est�
 
 Em **Etapas gerais**, o filtro **Espaço** alterna entre Regras, Procedimentos e Ambos. Os totais, o gráfico histórico, os destaques de demandas e a exportação Excel respeitam essa seleção. As outras abas permanecem restritas a Regras.
 
-Quando o período contém itens de Procedimentos, a faixa abaixo dos totais exibe a chave, o título e o selo de origem de cada item PDC. A propriedade `is_test` é definida por `JIRA_TEST_ISSUE_KEYS`, cujo padrão lista `PDC-1,PDC-7,PDC-8`; não se infere teste pela idade do ticket nem pelo projeto. Itens de teste são sinalizados, mas continuam incluídos nos indicadores.
+O tipo Jira `Estudo` é processado em `jira_data.py`, mas guardado separadamente em `studies`. Somente **Etapas gerais** o usa: a coluna Estudos mostra em andamento e finalizados pelo período de criação, o gráfico histórico tem a série Estudos e a exportação Excel inclui essa categoria sem misturá-la com demandas e consultas.
 
 Em **O que está rolando**, as colunas Em desenvolvimento, Atrasado e Finalizado aparecem em **Visão geral** (listas expansíveis) ou **Cards**. O seletor **Ordenar por** no cabeçalho dessas colunas oferece **Data de criação** e **Data fim**; Data fim usa a distância do prazo ao momento atual e deixa itens sem prazo por último. O filtro geral **Preferência** oferece Mais recentes, Tipo, Responsável, Complexidade, Progresso e Código do ticket. A opção Prazo regulatório foi removida desse filtro para evitar conflito com a ordenação do quadro.
 

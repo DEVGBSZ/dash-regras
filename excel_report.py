@@ -57,6 +57,8 @@ def write_report(stream, title, items, filters, allocations, stages, processes):
     counts = Counter(i["kind"] for i in items)
     summary = [("Itens selecionados", len(items)), ("Demandas", counts["Demandas"]),
                ("Consultas técnicas", counts["Consultas técnicas"])]
+    if title == "Etapas gerais":
+        summary.append(("Estudos", counts["Estudos"]))
     if title == "Resultados":
         cycles = [i["cycle"] for i in items if i.get("cycle") is not None]
         summary.append(("Ciclo médio (dias)", sum(cycles) / len(cycles) if cycles else None))
@@ -66,9 +68,16 @@ def write_report(stream, title, items, filters, allocations, stages, processes):
         cover.row_dimensions[row].height = 26
         cover.cell(row, 2).font = Font(size=16, bold=True, color=color)
     stage_counts = Counter((stages[i["id"]], i["kind"]) for i in items)
-    table("Etapas", ["Etapa", "Demandas", "Consultas técnicas"], [35, 18, 22],
-          [(s, stage_counts[s, "Demandas"], stage_counts[s, "Consultas técnicas"])
-           for s in (list(dict.fromkeys(stages.values())) + (["Estudos"] if title == "Etapas gerais" else []))])
+    stage_names = list(dict.fromkeys(stages.values()))
+    if title == "Etapas gerais":
+        stage_names = list(dict.fromkeys(stage_names + ["Estudos"]))
+        table("Etapas", ["Etapa", "Demandas", "Consultas técnicas", "Estudos"], [35, 18, 22, 18],
+              [(s, stage_counts[s, "Demandas"], stage_counts[s, "Consultas técnicas"], stage_counts[s, "Estudos"])
+               for s in stage_names])
+    else:
+        table("Etapas", ["Etapa", "Demandas", "Consultas técnicas"], [35, 18, 22],
+              [(s, stage_counts[s, "Demandas"], stage_counts[s, "Consultas técnicas"])
+               for s in stage_names])
     fields = [("Código", "key", 19), ("Título", "title", 58), ("Tipo", "kind", 22),
               ("Status Jira", "status", 24), ("Responsável", "owner", 30),
               ("Participantes", "participants", 42), ("Complexidade", "effort", 16),

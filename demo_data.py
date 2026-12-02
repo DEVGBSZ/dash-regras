@@ -14,6 +14,7 @@ def get_dataset(mode="real", source="regras"):
     raw_count = data.get("feeds", {}).get(source, {}).get("counts", {}).get(
         "issues", data.get("raw_count", 0) if source == "regras" else 0)
     return {**data, "items": [item for item in data["items"] if item.get("topic") == topic],
+            "studies": [item for item in data.get("studies", []) if item.get("topic") == topic],
             "raw_count": raw_count}
 
 

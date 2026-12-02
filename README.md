@@ -12,6 +12,8 @@ Dashboard em Dash para acompanhamento gerencial de demandas e consultas técnica
 - modos claro e escuro;
 - sincronização manual dos dados do Jira e da aba `Acompanhamento Cartas` do SharePoint.
 
+Na aba **Etapas gerais**, tickets do tipo Jira `Estudo` aparecem em uma coluna própria, divididos entre em andamento e finalizados. Eles seguem separados dos totais de demandas e consultas técnicas e respeitam os filtros de espaço e período.
+
 ## Configuração local
 
 Crie um ambiente virtual, instale as dependências e configure as variáveis descritas em `.env.example` no ambiente do sistema.
@@ -27,8 +29,6 @@ A aplicação fica disponível em `http://127.0.0.1:8060`.
 ## Consultar demandas de Procedimentos
 
 A URL Appfire de Procedimentos fica no arquivo local `.procedimentos-feed-url`, ignorado pelo Git. O botão **Atualizar dados** lê esse feed e inclui os itens de PDC na aba **Etapas gerais**. O filtro **Espaço** dessa aba alterna entre Regras, Procedimentos e Ambos; as demais abas continuam com dados de Regras. Na hospedagem, configure `JIRA_PROCEDIMENTOS_FEED_URL` no ambiente do servidor.
-
-Quando há itens de Procedimentos no período selecionado, **Etapas gerais** mostra suas chaves com o selo de origem **Procedimentos**. Os tickets de teste conhecidos (`PDC-1`, `PDC-7` e `PDC-8`) recebem também o selo **Teste** quando entram no escopo da tela. A lista pode ser alterada pela variável `JIRA_TEST_ISSUE_KEYS` (chaves separadas por vírgula; valor vazio para desativar). Itens de teste identificados continuam incluídos nos totais.
 
 No terminal PowerShell, dentro desta pasta, execute:
 

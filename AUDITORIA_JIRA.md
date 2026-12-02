@@ -10,6 +10,8 @@ Os números abaixo descrevem essa extração; não são constantes de negócio. 
 
 O painel conta somente `Registro de Demanda` e `Consulta Técnica`: 126 itens (82 demandas e 44 consultas). Subtarefas, épicos, iniciativas, estudos e cadernos não são contados como demandas adicionais.
 
+Atualização da interface: tickets do tipo `Estudo` agora são mostrados separadamente na coluna **Estudos** de **Etapas gerais**. A quantidade depende da sincronização e dos filtros; os totais históricos desta auditoria continuam descrevendo a extração de 04/11/2026.
+
 - 72 itens abertos: 50 demandas e 22 consultas.
 - 51 itens concluídos; 3 cancelados excluídos das entregas.
 - 22 itens na fila e 50 em acompanhamento.

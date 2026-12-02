@@ -76,11 +76,12 @@ def result_items_for_range(data, period):
 
 
 def general_stage_years(data):
-    return sorted({item["created"].year for item in data["items"] if item.get("created")}, reverse=True)
+    return sorted({item["created"].year for item in data["items"] + data.get("studies", [])
+                   if item.get("created")}, reverse=True)
 
 
 def general_stage_months(data, year):
-    return sorted({item["created"].month for item in data["items"]
+    return sorted({item["created"].month for item in data["items"] + data.get("studies", [])
                    if item.get("created") and item["created"].year == int(year)}, reverse=True)
 
 
@@ -98,11 +99,14 @@ def general_stage_items(data, period, year, month):
         end_year, end_month = divmod(reference_index + 1, 12)
         start = datetime(start_year, start_month + 1, 1, tzinfo=LOCAL_ZONE)
         end = datetime(end_year, end_month + 1, 1, tzinfo=LOCAL_ZONE)
-    return [item for item in data["items"] if item.get("created") and start <= item["created"] < end]
+    return [item for item in data["items"] + data.get("studies", [])
+            if item.get("created") and start <= item["created"] < end]
 
 
 def process_for_item(item):
     """Replica a taxonomia do dashboard antigo usando somente campos disponíveis."""
+    if item.get("kind") == "Estudos":
+        return "Estudos"
     searchable = normal(" ".join(item.get("categories", [])) + " " + (item.get("title") or ""))
     if any(term in searchable for term in ("carta", "oficio")):
         return "Cartas / Ofícios"
@@ -119,10 +123,11 @@ def process_for_item(item):
     return "Outros / sem classificação"
 
 
-def process_history_figure(items, theme="light", height=225):
+def process_history_figure(items, theme="light"):
     process_colors = {
         "Cartas / Ofícios": "#91C7CD",
         "PdCs": "#542788",
+        "Estudos": "#3972A8",
         "Regulatório": "#542788",
         "Regras": "#514FAF",
         "Demandas": "#06038D",
@@ -136,7 +141,7 @@ def process_history_figure(items, theme="light", height=225):
     months = sorted({month for month, _ in counts})
     present_processes = [process for process in process_colors
                          if any(counts[(month, process)] for month in months)]
-    fig = base_figure(height=height, theme=theme)
+    fig = base_figure(height=225, theme=theme)
     for process in present_processes:
         values = [counts[(month, process)] for month in months]
         fig.add_bar(name=process, x=months, y=values, marker_color=chart_color(process_colors[process], theme),
@@ -144,7 +149,7 @@ def process_history_figure(items, theme="light", height=225):
     if not counts:
         fig.add_annotation(text="Nenhum item com data de criação no período selecionado.",
                            x=.5, y=.5, xref="paper", yref="paper", showarrow=False)
-    fig.update_layout(barmode="stack", height=height, margin=dict(l=50, r=16, t=48, b=42),
+    fig.update_layout(barmode="stack", height=225, margin=dict(l=50, r=16, t=48, b=42),
                       legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="left", x=0))
     fig.update_xaxes(title="Mês de abertura", type="category")
     highest_month = max((sum(counts[(month, process)] for process in present_processes)
@@ -166,20 +171,24 @@ def general_stages_view(data, period="year", year=None, month=None, theme="light
     selected_month = int(month) if month is not None else (available_months[0] if available_months else 12)
     items = general_stage_items(data, period, selected_year, selected_month)
     lanes = [
-        ("Em Fila", [item for item in items if not item["closed"] and item["queue"]], "fa-inbox"),
-        ("Em desenvolvimento", [item for item in items if not item["closed"] and not item["queue"]], "fa-gears"),
-        ("Finalizado", [item for item in items if item["closed"] and not item["cancelled"]], "fa-circle-check"),
-        ("Estudos", [], "fa-book-open"),
+        ("Em Fila", [item for item in items if item["kind"] != "Estudos" and not item["closed"] and item["queue"]], "fa-inbox"),
+        ("Em desenvolvimento", [item for item in items if item["kind"] != "Estudos" and not item["closed"] and not item["queue"]], "fa-gears"),
+        ("Finalizado", [item for item in items if item["kind"] != "Estudos" and item["closed"] and not item["cancelled"]], "fa-circle-check"),
+        ("Estudos", [item for item in items if item["kind"] == "Estudos" and not item["cancelled"]], "fa-book-open"),
     ]
     columns = []
     for title, lane_items, lane_icon in lanes:
-        demands = sum(item["kind"] == "Demandas" for item in lane_items)
-        consultations = sum(item["kind"] == "Consultas técnicas" for item in lane_items)
+        if title == "Estudos":
+            first_label, first_value = "Em andamento", sum(not item["closed"] for item in lane_items)
+            second_label, second_value = "Finalizados", sum(item["closed"] for item in lane_items)
+        else:
+            first_label, first_value = "Demandas", sum(item["kind"] == "Demandas" for item in lane_items)
+            second_label, second_value = "Consultas técnicas", sum(item["kind"] == "Consultas técnicas" for item in lane_items)
         columns.append(html.Section([
             html.Div([icon(lane_icon), html.H3(title)], className="general-stage-heading"),
             html.Div([
-                html.Article([html.Span("Demandas"), html.Strong(str(demands))], className="general-stage-stat general-stage-stat--demand"),
-                html.Article([html.Span("Consultas técnicas"), html.Strong(str(consultations))], className="general-stage-stat general-stage-stat--consultation"),
+                html.Article([html.Span(first_label), html.Strong(str(first_value))], className="general-stage-stat general-stage-stat--demand"),
+                html.Article([html.Span(second_label), html.Strong(str(second_value))], className="general-stage-stat general-stage-stat--consultation"),
             ], className="general-stage-stats"),
             html.Small(f"{len(lane_items)} itens no total", className="general-stage-total"),
         ], className="general-stage-column"))
@@ -192,36 +201,14 @@ def general_stages_view(data, period="year", year=None, month=None, theme="light
         ("Pendências Aneel", pending_aneel, "Aguardando Aneel", "pending", "fa-clock"),
         ("Cartas", letters, "Ações em destaque", "cards", "fa-envelope"),
     ]
-    procedure_items = sorted((item for item in items if item.get("topic") == "PdC"),
-                             key=lambda item: item.get("created") or datetime.min.replace(tzinfo=LOCAL_ZONE),
-                             reverse=True)
-    test_count = sum(item.get("is_test", False) for item in procedure_items)
     return html.Div([
         html.Div(columns, className="general-stages-grid"),
-        html.Div([
-            html.Div([
-                html.Strong("Itens de Procedimentos no período"),
-                badge(f"Regras: {len(items) - len(procedure_items)}", "blue") if len(items) > len(procedure_items) else None,
-                badge(f"Procedimentos: {len(procedure_items)}", "purple"),
-                badge(f"{test_count} de teste", "orange") if test_count else None,
-            ], className="general-origin-summary"),
-            html.Div([
-                html.A([
-                    html.Strong(item["key"]),
-                    html.Span(item["title"], className="general-origin-title"),
-                    badge("Procedimentos", "purple"),
-                    badge("Teste", "orange") if item.get("is_test") else None,
-                ], href=f"{JIRA_BASE_URL}/browse/{item['key']}", target="_blank", rel="noopener noreferrer",
-                    className="general-origin-item", title=item["title"])
-                for item in procedure_items
-            ], className="general-origin-list"),
-        ], className="general-origin-panel") if procedure_items else None,
         html.Section([
             html.Div([icon("fa-chart-line"), html.H3("Evolução histórica de criação por processo")],
                      className="process-history-title"),
-            dcc.Graph(figure=process_history_figure(items, theme, 190 if procedure_items else 225), responsive=True,
+            dcc.Graph(figure=process_history_figure(items, theme), responsive=True,
                       config={"displayModeBar": False}, className="process-history-chart",
-                      style={"height": "190px" if procedure_items else "225px"}),
+                      style={"height": "225px"}),
         ], className="process-history-panel"),
         html.Div([
             html.Button([icon(symbol), html.Span([html.Strong(label), html.Small(detail)]),
@@ -1029,7 +1016,9 @@ def export_selection(tab, mode, kind, owner, order, query, view, period, year, m
             filters.append(("Ano do calendário", timeline_year))
     stages = {}
     for i in items:
-        if i["closed"]:
+        if i["kind"] == "Estudos":
+            stage = "Estudos"
+        elif i["closed"]:
             stage = "Cancelado" if i["cancelled"] else "Finalizado"
         elif i["queue"]:
             stage = "Em Fila"
