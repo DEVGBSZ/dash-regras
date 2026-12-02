@@ -948,7 +948,7 @@ def dashboard_layout(data):
                 html.P(f"{len(data.get('letters', []))} cartas", id="letters-dialog-count", className="muted"),
                 html.Label("Buscar cartas por título ou número do processo", htmlFor="letters-dialog-search",
                            className="visually-hidden"),
-                dcc.Input(id="letters-dialog-search", type="search", placeholder="Buscar título ou número do processo",
+                dbc.Input(id="letters-dialog-search", type="search", placeholder="Buscar título ou número do processo",
                           autoComplete="off"),
             ], className="letters-dialog-toolbar"),
             html.P("Nenhuma carta encontrada para esta pesquisa.", id="letters-dialog-empty", hidden=True,
