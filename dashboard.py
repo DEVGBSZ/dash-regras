@@ -841,7 +841,7 @@ def dashboard_layout(data):
                         dcc.Tab(label="Visão geral", value="overview", className="filter-tab", selected_className="filter-tab--selected"),
                         dcc.Tab(label="Alocação por pessoa", value="allocation", className="filter-tab", selected_className="filter-tab--selected"),
                         dcc.Tab(label="Linha do tempo", value="timeline", className="filter-tab", selected_className="filter-tab--selected"),
-                        dcc.Tab(label="Cards", value="cards", className="filter-tab", selected_className="filter-tab--selected"),
+                        dcc.Tab(label="Cards", value="cards", className="filter-tab cards-view-tab", selected_className="filter-tab--selected"),
                     ]),
                 ], className="navigation-group"),
             html.Div([html.Span("Espaço", className="navigation-label"),
@@ -1135,14 +1135,16 @@ def register_callbacks(app):
         return cached_timeline(mode, version, source or "ambos", kind, owner, order, query or "", tab, month, page, calendar_year)
 
     app.clientside_callback(
-        """function(view, opened) {
+        """function(view, opened, tab) {
             const trigger = dash_clientside.callback_context.triggered_id;
             if (trigger === 'timeline-modal' && !opened) view = 'overview';
+            if (tab !== 'ongoing' && view === 'cards') view = 'overview';
             return [view === 'allocation', view !== 'allocation', view === 'timeline', view];
         }""",
         Output("overview-panel", "hidden"), Output("allocation-panel", "hidden"),
         Output("timeline-modal", "is_open"), Output("content-view", "value"),
-        Input("content-view", "value"), Input("timeline-modal", "is_open")
+        Input("content-view", "value"), Input("timeline-modal", "is_open"),
+        Input("activity-tabs", "value")
     )
 
     @app.callback(Output("ongoing-panel", "children"),
@@ -1167,12 +1169,14 @@ def register_callbacks(app):
     app.clientside_callback(
         """function(value) {
             return [value !== 'general', value !== 'ongoing', value !== 'upcoming', value !== 'results',
-                    value === 'results', value === 'upcoming' ? 'upcoming-view' : (value === 'ongoing' ? 'ongoing-view' : ''), value === 'general'];
+                    value === 'results', value === 'upcoming' ? 'upcoming-view' : (value === 'ongoing' ? 'ongoing-view' : ''),
+                    value === 'general', value === 'ongoing' ? 'navigation-controls' : 'navigation-controls navigation-controls--cards-hidden'];
         }""",
         Output("general-stages-panel", "hidden"),
         Output("ongoing-panel", "hidden"), Output("upcoming-panel", "hidden"),
         Output("results-panel", "hidden"), Output("kanban-search-wrap", "hidden"),
         Output("overview-panel", "className"), Output("navigation-controls", "hidden"),
+        Output("navigation-controls", "className"),
         Input("activity-tabs", "value")
     )
 
