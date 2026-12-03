@@ -17,6 +17,8 @@ body { overflow: hidden; }
 .sidebar-tabs .side-card { padding: 16px; }
 .navigation-controls { display: flex; flex-wrap: wrap; align-items: end; gap: 12px 24px; padding: 10px 14px; margin: 0 0 12px; border: 1px solid var(--line); border-radius: 10px; background: #f8faff; flex: 0 0 auto; }
 .navigation-group { display: grid; gap: 5px; min-width: 0; }
+.navigation-group.source-filter { flex: 0 0 180px; }
+.navigation-group.source-filter .dash-dropdown { width: 100%; }
 .navigation-label { color: var(--muted); font-size: 10px; font-weight: 700; letter-spacing: .04em; }
 .navigation-label i { color: var(--blue); margin-right: 4px; }
 .filter-tabs { display: flex; width: fit-content; gap: 3px; padding: 3px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }

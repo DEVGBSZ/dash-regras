@@ -28,7 +28,7 @@ A aplicação fica disponível em `http://127.0.0.1:8060`.
 
 ## Consultar demandas de Procedimentos
 
-A URL Appfire de Procedimentos fica no arquivo local `.procedimentos-feed-url`, ignorado pelo Git. O botão **Atualizar dados** lê esse feed e inclui os itens de PDC na aba **Etapas gerais**. O filtro **Espaço** dessa aba alterna entre Regras, Procedimentos e Ambos; as demais abas continuam com dados de Regras. Na hospedagem, configure `JIRA_PROCEDIMENTOS_FEED_URL` no ambiente do servidor.
+A URL Appfire de Procedimentos fica no arquivo local `.procedimentos-feed-url`, ignorado pelo Git. O botão **Atualizar dados** lê esse feed e inclui os itens de PDC em todas as abas. O filtro **Espaço** alterna entre Regras, Procedimentos e Ambos, com **Ambos** selecionado inicialmente; nas abas de acompanhamento, ele também vale para Visão geral, Alocação por pessoa, Linha do tempo, Cards e exportação Excel. Na hospedagem, configure `JIRA_PROCEDIMENTOS_FEED_URL` no ambiente do servidor.
 
 No terminal PowerShell, dentro desta pasta, execute:
 

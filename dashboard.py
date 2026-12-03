@@ -23,6 +23,9 @@ NO_OWNER = "Responsável não encontrado"
 JIRA_BASE_URL = "https://centraldeservicosccee.atlassian.net"
 MONTH_LABELS = ("", "Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho",
                 "Julho", "Agosto", "Setembro", "Outubro", "Novembro", "Dezembro")
+SOURCE_OPTIONS = [{"label": "Ambos", "value": "ambos"}, {"label": "Regras", "value": "regras"},
+                  {"label": "Procedimentos", "value": "procedimentos"}]
+SOURCE_LABELS = {option["value"]: option["label"] for option in SOURCE_OPTIONS}
 
 
 def chart_color(color, theme):
@@ -763,25 +766,25 @@ def timeline_view(items, page, selected_year):
 
 
 @lru_cache(maxsize=96)
-def cached_activity(mode, version, kind, owner, order, query, upcoming, expandable=True, board_order="created"):
-    data = filtered_data(get_dataset(mode), kind, owner, order)
+def cached_activity(mode, version, source, kind, owner, order, query, upcoming, expandable=True, board_order="created"):
+    data = filtered_data(get_dataset(mode, source), kind, owner, order)
     return activity_panel(data, upcoming, query or "", expandable, board_order)
 
 
 @lru_cache(maxsize=48)
-def cached_sidebar(mode, version):
-    return sidebar_layout(get_dataset(mode))
+def cached_sidebar(mode, version, source):
+    return sidebar_layout(get_dataset(mode, source))
 
 
 @lru_cache(maxsize=96)
-def cached_results(mode, version, kind, owner, order, month, theme):
-    data = filtered_data(get_dataset(mode), kind, owner, order)
+def cached_results(mode, version, source, kind, owner, order, month, theme):
+    data = filtered_data(get_dataset(mode, source), kind, owner, order)
     return results_content(data, month, theme)
 
 
 @lru_cache(maxsize=128)
-def cached_allocation(mode, version, color_mode, role, theme, tab, result_range, kind, owner, order, query):
-    data = filtered_data(get_dataset(mode), kind, owner, order)
+def cached_allocation(mode, version, source, color_mode, role, theme, tab, result_range, kind, owner, order, query):
+    data = filtered_data(get_dataset(mode, source), kind, owner, order)
     items = result_items_for_range(data, result_range) if tab == "results" else [
         item for item in active_items(data) if item["queue"] == (tab == "upcoming")
     ]
@@ -789,8 +792,8 @@ def cached_allocation(mode, version, color_mode, role, theme, tab, result_range,
 
 
 @lru_cache(maxsize=96)
-def cached_timeline(mode, version, kind, owner, order, query, tab, result_month, page, calendar_year):
-    data = filtered_data(get_dataset(mode), kind, owner, order)
+def cached_timeline(mode, version, source, kind, owner, order, query, tab, result_month, page, calendar_year):
+    data = filtered_data(get_dataset(mode, source), kind, owner, order)
     items = (result_items_for_period(data, result_month)
              if tab == "results" else [i for i in active_items(data) if i["queue"] == (tab == "upcoming")])
     ordered = ordered_items(search_kanban(items, query), order)
@@ -841,6 +844,9 @@ def dashboard_layout(data):
                         dcc.Tab(label="Cards", value="cards", className="filter-tab", selected_className="filter-tab--selected"),
                     ]),
                 ], className="navigation-group"),
+            html.Div([html.Span("Espaço", className="navigation-label"),
+                      dcc.Dropdown(id="source-filter", options=SOURCE_OPTIONS, value="ambos",
+                                   clearable=False, searchable=False)], className="navigation-group source-filter"),
             html.Div([html.Span("Responsável", className="navigation-label"), dcc.Dropdown(id="owner-filter", options=[{"label":"Todos", "value":"all"}] + [{"label":name,"value":name} for name in owners], value="all", clearable=False)], className="navigation-group extra-filter"),
             html.Div([html.Span("Preferência", className="navigation-label"), dcc.Dropdown(id="sort-items", options=[{"label":label,"value":value} for label,value in [("Mais recentes","created"),("Tipo","kind"),("Responsável","owner"),("Complexidade","effort"),("Progresso","progress"),("Código do ticket","key")]], value="created", clearable=False)], className="navigation-group extra-filter"),
             html.Div([icon("fa-magnifying-glass"), dcc.Input(id="kanban-search", type="search", placeholder="Buscar título, código ou comentário", debounce=0.3, className="kanban-search-input")], id="kanban-search-wrap", className="kanban-search-wrap"),
@@ -853,11 +859,8 @@ def dashboard_layout(data):
                               html.P("Distribuição pelo status atual dos itens criados no período selecionado.", className="muted")]),
                     html.Div([
                         html.Div([html.Label("Espaço", htmlFor="general-stages-source"), dcc.Dropdown(
-                            id="general-stages-source", options=[
-                                {"label": "Regras", "value": "regras"},
-                                {"label": "Procedimentos", "value": "procedimentos"},
-                                {"label": "Ambos", "value": "ambos"},
-                            ], value="regras", clearable=False, searchable=False,
+                            id="general-stages-source", options=SOURCE_OPTIONS,
+                            value="ambos", clearable=False, searchable=False,
                         )]),
                         html.Div([html.Label("Período", htmlFor="general-stages-period"), dcc.Dropdown(
                             id="general-stages-period", options=[
@@ -965,16 +968,15 @@ EXPORT_TABS = {"general": "Etapas gerais", "ongoing": "O que está rolando",
 
 
 def export_selection(tab, mode, kind, owner, order, query, view, period, year, month,
-                     resolution, result_range, role, timeline_year, general_source):
+                     resolution, result_range, role, timeline_year, general_source, source):
     from excel_report import write_report
 
-    data = get_dataset(mode)
+    data = get_dataset(mode, source or "ambos")
     filters = [("Fonte", data["source"]), ("Atualização da base", data.get("synced_at"))]
     allocations = None
     if tab == "general":
-        data = get_dataset(mode, general_source or "regras")
-        filters.append(("Espaço", {"regras": "Regras", "procedimentos": "Procedimentos",
-                                   "ambos": "Ambos"}.get(general_source, "Regras")))
+        data = get_dataset(mode, general_source or "ambos")
+        filters.append(("Espaço", SOURCE_LABELS.get(general_source, "Ambos")))
         years = general_stage_years(data)
         year = year or (years[0] if years else datetime.now(LOCAL_ZONE).year)
         months = general_stage_months(data, year)
@@ -986,6 +988,7 @@ def export_selection(tab, mode, kind, owner, order, query, view, period, year, m
         if period != "year":
             filters.append(("Mês de referência", MONTH_LABELS[int(month)]))
     else:
+        filters.append(("Espaço", SOURCE_LABELS.get(source, "Ambos")))
         data = filtered_data(data, kind, owner, order)
         filters.extend([("Tipo de item", "Todos" if kind == "all" else kind),
                         ("Responsável", "Todos" if owner == "all" else owner),
@@ -1048,7 +1051,8 @@ def register_callbacks(app):
                   State("general-stages-period", "value"), State("general-stages-year", "value"),
                   State("general-stages-month", "value"), State("results-month", "value"),
                   State("result-range", "value"), State("allocation-role", "value"),
-                  State("timeline-year", "value"), State("general-stages-source", "value"), prevent_initial_call=True)
+                  State("timeline-year", "value"), State("general-stages-source", "value"),
+                  State("source-filter", "value"), prevent_initial_call=True)
     def download_selection(clicks, timeline_clicks, *selection):
         return export_selection(*selection)
 
@@ -1057,7 +1061,7 @@ def register_callbacks(app):
                   Input("general-stages-source", "value"),
                   State("general-stages-year", "value"))
     def refresh_general_stage_years(version, mode, source, current):
-        years = general_stage_years(get_dataset(mode, source or "regras"))
+        years = general_stage_years(get_dataset(mode, source or "ambos"))
         selected = int(current) if current is not None and int(current) in years else (years[0] if years else None)
         return [{"label": str(year), "value": year} for year in years], selected
 
@@ -1068,7 +1072,7 @@ def register_callbacks(app):
     def refresh_general_stage_months(year, version, mode, source, current):
         if year is None:
             return [], None
-        months = general_stage_months(get_dataset(mode, source or "regras"), year)
+        months = general_stage_months(get_dataset(mode, source or "ambos"), year)
         selected = int(current) if current is not None and int(current) in months else (months[0] if months else None)
         options = [{"label": f"{MONTH_LABELS[month]} / {year}", "value": month} for month in months]
         return options, selected
@@ -1079,7 +1083,7 @@ def register_callbacks(app):
                   Input("jira-data-version", "data"), Input("theme-preference", "data"),
                   Input("general-stages-source", "value"))
     def update_general_stages(period, year, month, mode, version, theme, source):
-        return general_stages_view(get_dataset(mode, source or "regras"), period or "year", year, month, theme or "light")
+        return general_stages_view(get_dataset(mode, source or "ambos"), period or "year", year, month, theme or "light")
 
     app.clientside_callback(
         "function(period) { return period === 'year'; }",
@@ -1092,9 +1096,10 @@ def register_callbacks(app):
     )
 
     @app.callback(Output("owner-filter", "options"), Output("owner-filter", "value"),
-                  Input("jira-data-version", "data"), Input("data-mode", "data"), State("owner-filter", "value"))
-    def refresh_owner_options(version, mode, current):
-        owners = sorted({item["owner"] or NO_OWNER for item in get_dataset(mode)["items"]})
+                  Input("jira-data-version", "data"), Input("data-mode", "data"),
+                  Input("source-filter", "value"), State("owner-filter", "value"))
+    def refresh_owner_options(version, mode, source, current):
+        owners = sorted({item["owner"] or NO_OWNER for item in get_dataset(mode, source or "ambos")["items"]})
         options = [{"label": "Todos", "value": "all"}] + [{"label": name, "value": name} for name in owners]
         return options, current if current == "all" or current in owners else "all"
 
@@ -1103,28 +1108,31 @@ def register_callbacks(app):
         Output("allocation-period-control", "hidden"), Input("activity-tabs", "value")
     )
 
-    @app.callback(Output("timeline-year", "options"), Input("jira-data-version", "data"), Input("data-mode", "data"))
-    def refresh_timeline_years(version, mode):
-        return [{"label": str(year), "value": year} for year in timeline_years(get_dataset(mode))]
+    @app.callback(Output("timeline-year", "options"), Input("jira-data-version", "data"),
+                  Input("data-mode", "data"), Input("source-filter", "value"))
+    def refresh_timeline_years(version, mode, source):
+        return [{"label": str(year), "value": year} for year in timeline_years(get_dataset(mode, source or "ambos"))]
 
     @app.callback(Output("timeline-year", "value"), Input("timeline-prev", "n_clicks"),
                   Input("timeline-next", "n_clicks"), Input("timeline-today", "n_clicks"),
-                  State("timeline-year", "value"), State("timeline-year", "options"), prevent_initial_call=True)
-    def change_year(prev, following, today, current, options):
+                  Input("timeline-year", "options"), State("timeline-year", "value"), prevent_initial_call=True)
+    def change_year(prev, following, today, options, current):
         years = sorted(int(option["value"]) for option in (options or []))
         if not years:
             raise PreventUpdate
+        if ctx.triggered_id == "timeline-year":
+            return int(current) if current is not None and int(current) in years else years[-1]
         if ctx.triggered_id == "timeline-today":
             this_year = datetime.now(LOCAL_ZONE).year
             return this_year if this_year in years else min(years, key=lambda year: abs(year - this_year))
         target = int(current or years[-1]) + (1 if ctx.triggered_id == "timeline-next" else -1)
         return target if target in years else no_update
 
-    @app.callback(Output("timeline-content", "children"), Input("item-kind", "value"), Input("owner-filter", "value"), Input("sort-items", "value"), Input("kanban-search", "value"), Input("activity-tabs", "value"), Input("results-month", "value"), Input("data-mode", "data"), Input("timeline-page", "data"), Input("timeline-year", "value"), Input("jira-data-version", "data"), Input("timeline-modal", "is_open"))
-    def update_timeline(kind, owner, order, query, tab, month, mode, page, calendar_year, version, opened):
+    @app.callback(Output("timeline-content", "children"), Input("item-kind", "value"), Input("owner-filter", "value"), Input("sort-items", "value"), Input("kanban-search", "value"), Input("activity-tabs", "value"), Input("results-month", "value"), Input("data-mode", "data"), Input("timeline-page", "data"), Input("timeline-year", "value"), Input("jira-data-version", "data"), Input("timeline-modal", "is_open"), Input("source-filter", "value"))
+    def update_timeline(kind, owner, order, query, tab, month, mode, page, calendar_year, version, opened, source):
         if not opened:
             raise PreventUpdate
-        return cached_timeline(mode, version, kind, owner, order, query or "", tab, month, page, calendar_year)
+        return cached_timeline(mode, version, source or "ambos", kind, owner, order, query or "", tab, month, page, calendar_year)
 
     app.clientside_callback(
         """function(view, opened) {
@@ -1140,19 +1148,19 @@ def register_callbacks(app):
     @app.callback(Output("ongoing-panel", "children"),
                   Output("upcoming-panel", "children"), Output("sidebar-data", "children"),
                   Output("results-month", "options"), Output("results-month", "value"),
-                  Input("data-mode", "data"), Input("item-kind", "value"), Input("owner-filter", "value"), Input("sort-items", "value"), Input("kanban-search", "value"), Input("activity-tabs", "value"), Input("jira-data-version", "data"), Input("content-view", "value"), Input("ongoing-board-order", "value"), State("results-month", "value"))
-    def switch_data(mode, kind, owner, order, query, active_tab, version, view, board_order, current_month):
+                  Input("data-mode", "data"), Input("item-kind", "value"), Input("owner-filter", "value"), Input("sort-items", "value"), Input("kanban-search", "value"), Input("activity-tabs", "value"), Input("jira-data-version", "data"), Input("content-view", "value"), Input("ongoing-board-order", "value"), Input("source-filter", "value"), State("results-month", "value"))
+    def switch_data(mode, kind, owner, order, query, active_tab, version, view, board_order, source, current_month):
         options = month = no_update
-        if ctx.triggered_id is None or set(ctx.triggered_prop_ids.values()) & {"data-mode", "jira-data-version", "item-kind", "owner-filter"}:
-            data = filtered_data(get_dataset(mode), kind, owner, order)
+        if ctx.triggered_id is None or set(ctx.triggered_prop_ids.values()) & {"data-mode", "jira-data-version", "item-kind", "owner-filter", "source-filter"}:
+            data = filtered_data(get_dataset(mode, source or "ambos"), kind, owner, order)
             months = periods(data)
             options = result_period_options(data)
             values = {option["value"] for option in options}
             month = current_month if current_month in values else (months[0] if months else None)
         show_board = view in ("overview", "cards")
-        ongoing = cached_activity(mode, version, kind, owner, order, query or "", False, view != "cards", board_order or "created") if active_tab == "ongoing" and show_board else no_update
-        upcoming = cached_activity(mode, version, kind, owner, order, query or "", True) if active_tab == "upcoming" and show_board else no_update
-        sidebar = cached_sidebar(mode, version) if ctx.triggered_id in (None, "data-mode", "jira-data-version") else no_update
+        ongoing = cached_activity(mode, version, source or "ambos", kind, owner, order, query or "", False, view != "cards", board_order or "created") if active_tab == "ongoing" and show_board else no_update
+        upcoming = cached_activity(mode, version, source or "ambos", kind, owner, order, query or "", True) if active_tab == "upcoming" and show_board else no_update
+        sidebar = cached_sidebar(mode, version, source or "ambos") if ctx.triggered_id in (None, "data-mode", "jira-data-version", "source-filter") else no_update
         return (ongoing, upcoming, sidebar,
                 options, month)
 
@@ -1172,33 +1180,33 @@ def register_callbacks(app):
                   Input("results-month", "value"), Input("theme-preference", "data"),
                   Input("data-mode", "data"), Input("item-kind", "value"),
                   Input("owner-filter", "value"), Input("sort-items", "value"),
-                  Input("jira-data-version", "data"))
-    def update_results(value, month, theme, mode, kind, owner, order, version):
+                  Input("jira-data-version", "data"), Input("source-filter", "value"))
+    def update_results(value, month, theme, mode, kind, owner, order, version, source):
         if value != "results":
             raise PreventUpdate
-        return cached_results(mode, version, kind, owner, order, month, theme)
+        return cached_results(mode, version, source or "ambos", kind, owner, order, month, theme)
 
     @app.callback(Output("allocation-chart", "figure"), Output("person-buttons", "children"), Output("person-buttons", "style"),
                   Output("allocation-inner", "style"), Output("allocation-notices", "children"),
                   Input("allocation-mode", "value"), Input("allocation-role", "value"), Input("theme-preference", "data"), Input("data-mode", "data"),
-                  Input("activity-tabs", "value"), Input("result-range", "value"), Input("item-kind", "value"), Input("owner-filter", "value"), Input("sort-items", "value"), Input("kanban-search", "value"), Input("jira-data-version", "data"), Input("content-view", "value"))
-    def update_allocation(mode, role, theme, data_mode, tab, result_range, kind, owner, order, query, version, view):
+                  Input("activity-tabs", "value"), Input("result-range", "value"), Input("item-kind", "value"), Input("owner-filter", "value"), Input("sort-items", "value"), Input("kanban-search", "value"), Input("jira-data-version", "data"), Input("content-view", "value"), Input("source-filter", "value"))
+    def update_allocation(mode, role, theme, data_mode, tab, result_range, kind, owner, order, query, version, view, source):
         if view != "allocation" or tab == "general":
             raise PreventUpdate
-        return cached_allocation(data_mode, version, mode, role, theme, tab, result_range, kind, owner, order, query or "")
+        return cached_allocation(data_mode, version, source or "ambos", mode, role, theme, tab, result_range, kind, owner, order, query or "")
 
     @app.callback(Output("person-modal", "is_open"), Output("person-title", "children"), Output("person-details", "children"),
                   Input({"type": "person-button", "name": ALL}, "n_clicks"), Input("allocation-chart", "clickData"),
                   Input({"type": "issue-button", "key": ALL}, "n_clicks"), Input("data-mode", "data"), Input("jira-data-version", "data"),
                   Input({"type": "sidebar-open", "view": ALL}, "n_clicks"), Input({"type":"lane-open", "lane":ALL}, "n_clicks"), Input("native-issue-click", "data"),
-                  State("allocation-role", "value"), State("activity-tabs", "value"), State("results-month", "value"), State("result-range", "value"), State("item-kind", "value"), State("owner-filter", "value"), State("sort-items", "value"), State("kanban-search", "value"), State("ongoing-board-order", "value"), State("general-stages-source", "value"), prevent_initial_call=True)
-    def select_details(person_clicks, chart_click, issue_clicks, mode, version, sidebar_clicks, lane_clicks, native_click, role, tab, month, result_range, kind, owner, order, query, board_order, general_source):
+                  State("allocation-role", "value"), State("activity-tabs", "value"), State("results-month", "value"), State("result-range", "value"), State("item-kind", "value"), State("owner-filter", "value"), State("sort-items", "value"), State("kanban-search", "value"), State("ongoing-board-order", "value"), State("general-stages-source", "value"), State("source-filter", "value"), prevent_initial_call=True)
+    def select_details(person_clicks, chart_click, issue_clicks, mode, version, sidebar_clicks, lane_clicks, native_click, role, tab, month, result_range, kind, owner, order, query, board_order, general_source, source):
         if ctx.triggered_id in ("data-mode", "jira-data-version"):
             return False, "", []
-        data, triggered = get_dataset(mode), ctx.triggered_id
+        data, triggered = get_dataset(mode, source or "ambos"), ctx.triggered_id
         if (isinstance(triggered, dict) and triggered.get("type") == "sidebar-open"
                 and triggered.get("view", "").startswith("general-")):
-            data = get_dataset(mode, general_source or "regras")
+            data = get_dataset(mode, general_source or "ambos")
         if triggered == "native-issue-click" and native_click:
             triggered = {"type": "issue-button", "key": native_click["key"]}
         if isinstance(triggered, dict):

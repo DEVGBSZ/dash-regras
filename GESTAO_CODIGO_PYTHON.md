@@ -24,7 +24,7 @@ A URL do feed de Procedimentos está cadastrada no arquivo local `.procedimentos
 
 ## Fluxo de dados e sincronização
 
-1. `sync_jira.py` consulta `Issues`, `Comments`, `History`, `Categorias`, `Subtarefas` e `Palavras-chave` de Regras. Para Procedimentos, consulta `Issues` e `History`, necessários aos indicadores de Etapas gerais. Regras usa o endpoint padrão ou `JIRA_REGRAS_FEED_URL`; Procedimentos usa `JIRA_PROCEDIMENTOS_FEED_URL` ou o arquivo local ignorado pelo Git.
+1. `sync_jira.py` consulta `Issues`, `Comments`, `History`, `Categorias`, `Subtarefas` e `Palavras-chave` de Regras. Para Procedimentos, consulta `Issues` e `History`, usados em todas as abas. Regras usa o endpoint padrão ou `JIRA_REGRAS_FEED_URL`; Procedimentos usa `JIRA_PROCEDIMENTOS_FEED_URL` ou o arquivo local ignorado pelo Git.
 2. O snapshot novo é montado em arquivo temporário e substitui `jira_snapshot.duckdb` somente após a escrita completa. A falta de issues interrompe a troca para preservar a base anterior.
 3. `jira_data.get_data()` lê o snapshot, interpreta datas, situação, responsáveis, participantes, andamento e comentários. Se o snapshot novo não existe, há leitura de compatibilidade do `jira.duckdb` da pasta pai.
 4. `team_members.py` limita a exibição de nomes ao escopo autorizado. Sem um cache válido de equipes, o dashboard mostra um aviso e não libera os nomes.
@@ -37,7 +37,7 @@ O estado da atualização e os caches de renderização ficam na memória do pro
 
 As abas principais são **Etapas gerais**, **O que está rolando**, **O que está próximo** e **Resultados**. O painel lateral reúne Consultas na fila, Pendências Aneel, Cartas, tema claro/escuro e sincronização.
 
-Em **Etapas gerais**, o filtro **Espaço** alterna entre Regras, Procedimentos e Ambos. Os totais, o gráfico histórico, os destaques de demandas e a exportação Excel respeitam essa seleção. As outras abas permanecem restritas a Regras.
+Em **Etapas gerais**, o filtro **Espaço** alterna entre Regras, Procedimentos e Ambos. Os totais, o gráfico histórico, os destaques de demandas e a exportação Excel respeitam essa seleção. As demais abas têm um filtro **Espaço** comum, também aplicado às quatro visualizações, aos detalhes e à exportação Excel. **Ambos** é a seleção inicial nos dois filtros.
 
 O tipo Jira `Estudo` é processado em `jira_data.py`, mas guardado separadamente em `studies`. Somente **Etapas gerais** o usa: a coluna Estudos mostra em andamento e finalizados pelo período de criação, o gráfico histórico tem a série Estudos e a exportação Excel inclui essa categoria sem misturá-la com demandas e consultas.
 

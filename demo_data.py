@@ -6,7 +6,7 @@ from functools import lru_cache
 from jira_data import LOCAL_ZONE, get_data
 
 
-def get_dataset(mode="real", source="regras"):
+def get_dataset(mode="real", source="ambos"):
     data = demonstration_data() if mode == "demo" else get_data()
     if source == "ambos":
         return data
