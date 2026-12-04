@@ -601,26 +601,29 @@ def results_content(data, period, theme="light"):
     counts = Counter(item["kind"] for item in items)
     cycles = [i["cycle"] for i in items if i["cycle"] is not None]
     with_effort = [i for i in items if i["effort"]]
-    effort = base_figure(theme=theme)
+    effort = base_figure(height=160, theme=theme)
+    peak_effort = 0
     for kind in ["Demandas", "Consultas técnicas"]:
         values = [sum(item["kind"] == kind and (item["effort"] or "Não informado") == size for item in items) for size in ["P", "M", "G", "Não informado"]]
+        peak_effort = max(peak_effort, *values)
         effort.add_bar(x=["P", "M", "G", "Não informado"], y=values, name=kind,
                        marker_color=chart_color(COLORS[kind], theme), text=[value or "" for value in values], textposition="inside")
     # Barras agrupadas mantêm os dois tipos visíveis mesmo quando todos os
     # itens caem na mesma categoria (por exemplo, "Não informado").
     effort.update_layout(barmode="group", bargap=.28, bargroupgap=.08)
-    effort.update_yaxes(title="Itens concluídos", dtick=1)
+    effort.update_yaxes(title="Itens concluídos", dtick=max(1, ceil(peak_effort / 5)))
     measured = defaultdict(list)
     for item in items:
         for status, days in item["days"].items():
             measured[status].append(days)
-    time = base_figure(theme=theme, height=max(250, 38 * len(measured)))
+    time_height = min(230, max(170, 17 * len(measured)))
+    time = base_figure(theme=theme, height=time_height)
     if measured:
         labels = sorted(measured, key=lambda s: mean(measured[s]))
         time.add_bar(y=labels, x=[mean(measured[s]) for s in labels], orientation="h", marker_color=chart_color("#542788", theme),
                      customdata=[len(measured[s]) for s in labels], text=[f"{mean(measured[s]):.1f} d".replace(".", ",") for s in labels], textposition="auto",
                      hovertemplate="%{y}: %{x:.1f} dias<br>%{customdata} itens com esse status<extra></extra>")
-        time.update_layout(margin=dict(l=130, r=15, t=20, b=40))
+        time.update_layout(margin=dict(l=130, r=15, t=8, b=26))
         time.update_yaxes(automargin=True)
         time.update_xaxes(title="Dias corridos", rangemode="tozero")
     return html.Div([
@@ -630,12 +633,10 @@ def results_content(data, period, theme="light"):
         html.Div([
             html.Div([html.H3("Entregas por complexidade", className="chart-title"),
                       missing("P/M/G das entregas", f"Classificação não encontrada em {len(items) - len(with_effort)} de {len(items)} itens; exibidos como Não informado.") if len(with_effort) != len(items) else None,
-                      dcc.Graph(figure=effort, responsive=True, style={"height": "250px", "width": "100%"}, config={"displayModeBar": False})]),
+                      dcc.Graph(figure=effort, responsive=True, style={"height": "160px", "width": "100%"}, config={"displayModeBar": False})]),
             html.Div([html.H3("Tempo médio em cada status", className="chart-title"),
-                      dcc.Graph(figure=time, responsive=True, style={"height": f"{max(250, 38 * len(measured))}px", "width": "100%"}, config={"displayModeBar": False}) if measured else missing("Tempo em cada status", "Histórico de transições não encontrado."),
-                      html.P(f"Histórico completo: {sum(i['complete_history'] for i in items)}/{len(items)} itens. Média por item que passou pelo status; retornos à mesma etapa são somados. Intervalos limitados à resolução.", className="chart-note")]),
+                      dcc.Graph(figure=time, responsive=True, style={"height": f"{time_height}px", "width": "100%"}, config={"displayModeBar": False}) if measured else missing("Tempo em cada status", "Histórico de transições não encontrado.")]),
         ], className="results-grid"),
-        html.P("Período definido pela data de resolução. Cancelamentos não entram nas entregas. P/M/G vem do campo Complexidade; não é estimado a partir de prioridade ou story points.", className="chart-note"),
         missing("Datas de resolução", f"{sum(i['month'] is None for i in successful_items(data))} itens concluídos não puderam ser vinculados a um mês.") if any(i["month"] is None for i in successful_items(data)) else None,
     ])
 
@@ -806,7 +807,6 @@ def cached_timeline(mode, version, source, kind, owner, order, query, tab, resul
 def dashboard_layout(data):
     owners = sorted({item["owner"] or NO_OWNER for item in data["items"]})
     data = filtered_data(data, "all")
-    months = periods(data)
     result_options = result_period_options(data)
     years = timeline_years(data)
     stage_years = general_stage_years(data)
@@ -902,7 +902,8 @@ def dashboard_layout(data):
                 html.Div([html.H2("Resultados da equipe", className="section-title"),
                           html.Div([html.Label("Período de resolução", htmlFor="results-month"), dcc.Dropdown(
                               id="results-month", options=result_options,
-                              value=months[0] if months else None, clearable=False, placeholder="Nenhum período encontrado")], className="period-control")], className="panel-heading"),
+                              value=result_options[0]["value"] if result_options else None,
+                              clearable=False, placeholder="Nenhum período encontrado")], className="period-control")], className="panel-heading"),
                 html.Div(id="results-content"),
             ], id="results-panel", hidden=True),
             ], id="overview-panel"),
@@ -1157,10 +1158,9 @@ def register_callbacks(app):
         options = month = no_update
         if ctx.triggered_id is None or set(ctx.triggered_prop_ids.values()) & {"data-mode", "jira-data-version", "item-kind", "owner-filter", "source-filter"}:
             data = filtered_data(get_dataset(mode, source or "ambos"), kind, owner, order)
-            months = periods(data)
             options = result_period_options(data)
             values = {option["value"] for option in options}
-            month = current_month if current_month in values else (months[0] if months else None)
+            month = current_month if current_month in values else (options[0]["value"] if options else None)
         show_board = view in ("overview", "cards")
         ongoing = cached_activity(mode, version, source or "ambos", kind, owner, order, query or "", False, view != "cards", board_order or "created") if active_tab == "ongoing" and show_board else no_update
         upcoming = cached_activity(mode, version, source or "ambos", kind, owner, order, query or "", True) if active_tab == "upcoming" and show_board else no_update
