@@ -462,7 +462,8 @@ def allocation_view(data, mode="kind", role="owner", theme="light", items=None):
                       for person, assigned_role, item in rows) for name in people]
         fig.add_bar(name=category, x=people, y=values, marker_color=chart_color(COLORS[category], theme), text=[v or "" for v in values], textposition="inside",
                     hovertemplate="%{x}<br>" + category + ": %{y}<extra></extra>")
-    fig.update_layout(barmode="stack", clickmode="event", uirevision=f"{mode}-{role}")
+    fig.update_layout(barmode="stack", bargap=0.12 if len(people) > 12 else 0.2,
+                      clickmode="event", uirevision=f"{mode}-{role}")
     max_total = max(Counter(person for person, _, _ in rows).values(), default=0)
     fig.update_yaxes(title="Nº de alocações" if role == "all" else "Nº de itens", rangemode="tozero", dtick=max(1, ceil(max_total / 6)))
     fig.update_xaxes(showticklabels=False, fixedrange=True)
@@ -471,7 +472,8 @@ def allocation_view(data, mode="kind", role="owner", theme="light", items=None):
                            xref="paper", yref="paper", showarrow=False, font={"size": 14, "color": "#828282"})
         fig.update_xaxes(visible=False)
         fig.update_yaxes(visible=False)
-    buttons = [html.Button(name, id={"type": "person-button", "name": name}, n_clicks=0,
+    buttons = [html.Button("Sem responsável" if name == NO_OWNER else name,
+                           id={"type": "person-button", "name": name}, n_clicks=0,
                            title=f"Ver detalhes de {name}") for name in people]
     style = {"gridTemplateColumns": f"repeat({max(len(people), 1)}, minmax(0, 1fr))"}
     active = active_items(data) if items is None else items
@@ -479,7 +481,7 @@ def allocation_view(data, mode="kind", role="owner", theme="light", items=None):
     if data.get("demo"):
         notices = [html.P("Alocação demonstrativa. Clique no nome ou na coluna para ver os detalhes. Demandas e consultas são empilhadas por pessoa; o filtro permite comparar complexidade e papel na atividade.", className="chart-note")]
     if len(people) > 10:
-        notices.insert(0, html.P(f"{len(people)} pessoas/grupos na seleção. Role o gráfico na horizontal para ver todos; clique no nome ou na coluna para abrir os detalhes.", className="chart-note"))
+        notices.insert(0, html.P(f"{len(people)} pessoas/grupos na seleção. Clique no nome ou na coluna para abrir os detalhes.", className="chart-note"))
     if not rows:
         notices.append(missing("Alocação", "Não foram encontrados nomes para a seleção atual."))
     for field, title in [("owner", "Responsável"), ("effort", "Classificação P/M/G")]:
@@ -489,7 +491,7 @@ def allocation_view(data, mode="kind", role="owner", theme="light", items=None):
     count = sum(not i["participants_known"] for i in active)
     if count:
         notices.append(missing("Participantes", f"Histórico do campo não encontrado em {count} de {len(active)} itens selecionados. Autores de comentários e relatores não são tratados como participantes."))
-    return fig, buttons, style, {"minWidth": f"{max(550, len(people) * 95)}px"}, notices
+    return fig, buttons, style, {"width": "100%", "minWidth": 0}, notices
 
 
 def details_table(rows, kind):
