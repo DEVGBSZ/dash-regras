@@ -10,12 +10,13 @@ from pathlib import Path
 
 import duckdb
 import requests
+from data_paths import snapshot_path
 
 APP_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(APP_DIR))
 from etl import fetch_odata_entity, get_feed_configuration
 
-SNAPSHOT_PATH = Path(os.environ.get("JIRA_SNAPSHOT_PATH", APP_DIR / "jira_snapshot.duckdb"))
+SNAPSHOT_PATH = snapshot_path()
 ENTITIES = {"issues": "Issues", "comments": "Comments", "history": "History",
             "categorias": "Categorias", "subtarefas": "Subtarefas", "palavras_chave": "Palavras-chave"}
 PROCEDURES_ENTITIES = {key: ENTITIES[key] for key in ("issues", "history")}
@@ -26,10 +27,37 @@ def _fetch_entity(entity, url):
         return fetch_odata_entity(entity, session, feed_base_url=url)
 
 
+def _previous_frames(feed, tables):
+    if not SNAPSHOT_PATH.exists():
+        return {}
+    try:
+        with duckdb.connect(str(SNAPSHOT_PATH), read_only=True) as con:
+            available = {row[0] for row in con.execute("SHOW TABLES").fetchall()}
+            return {name: con.execute(f'SELECT * FROM "{name}"').df()
+                    for name in (f"{feed}_{table}" for table in tables) if name in available}
+    except (duckdb.Error, OSError):
+        return {}
+
+
+def _previous_feed_stamps():
+    if not SNAPSHOT_PATH.exists():
+        return {}
+    try:
+        with duckdb.connect(str(SNAPSHOT_PATH), read_only=True) as con:
+            stamp, details = con.execute(
+                "SELECT CAST(synced_at AS VARCHAR), report FROM snapshot_meta LIMIT 1"
+            ).fetchone()
+            old_report = json.loads(details)
+            return {feed: info.get("synced_at") or stamp for feed, info in old_report.items()}
+    except (duckdb.Error, OSError, ValueError, TypeError):
+        return {}
+
+
 def sync_snapshot(progress_callback=None):
     """Somente GET no Jira; nÃ£o altera o banco do dashboard original."""
     frames = {}
     report = {}
+    previous_stamps = _previous_feed_stamps()
     completed = 0
     total = len(ENTITIES) + len(PROCEDURES_ENTITIES)
 
@@ -37,13 +65,18 @@ def sync_snapshot(progress_callback=None):
         if progress_callback:
             progress_callback(message, completed, total)
 
+    successful_feeds = 0
     with ThreadPoolExecutor(max_workers=3, thread_name_prefix="jira-odata") as pool:
         for feed in ("regras", "procedimentos"):
             entities = ENTITIES if feed == "regras" else PROCEDURES_ENTITIES
             try:
                 url, _ = get_feed_configuration(feed)
             except RuntimeError:
-                report[feed] = {"state": "not_configured"}
+                old = _previous_frames(feed, entities)
+                frames.update(old)
+                report[feed] = {"state": "stale" if f"{feed}_issues" in old else "not_configured",
+                                "errors": [], "reason": "feed_not_configured",
+                                "synced_at": previous_stamps.get(feed)}
                 completed += len(entities)
                 progress(f"Feed de {feed} nÃ£o configurado; seguindo com os demais dados.")
                 continue
@@ -64,9 +97,24 @@ def sync_snapshot(progress_callback=None):
                     print(f"NÃ£o foi possÃ­vel ler {feed}/{table}.")
                 completed += 1
                 progress(f"{feed}: {entity} concluÃ­do.")
+            old = _previous_frames(feed, entities) if errors or not counts.get("issues") else {}
             if not counts.get("issues"):
-                raise RuntimeError(f"A leitura de issues de {feed} falhou; base anterior preservada.")
-            report[feed] = {"state": "partial" if errors else "ok", "counts": counts, "errors": errors}
+                for table in entities:
+                    frames.pop(f"{feed}_{table}", None)
+                frames.update(old)
+                report[feed] = {"state": "stale", "errors": ["issues"],
+                                "counts": {"issues": len(old[f"{feed}_issues"]) if f"{feed}_issues" in old else 0},
+                                "synced_at": previous_stamps.get(feed)}
+                continue
+            successful_feeds += 1
+            for table in errors:
+                if f"{feed}_{table}" in old:
+                    frames[f"{feed}_{table}"] = old[f"{feed}_{table}"]
+            report[feed] = {"state": "partial" if errors else "ok", "counts": counts,
+                            "errors": errors, "synced_at": (previous_stamps.get(feed) if errors else
+                                                              datetime.now(timezone.utc).isoformat())}
+    if not successful_feeds:
+        raise RuntimeError("Nenhum feed Jira pôde ser atualizado; base anterior preservada.")
     SNAPSHOT_PATH.parent.mkdir(parents=True, exist_ok=True)
     descriptor, temporary_name = tempfile.mkstemp(prefix="jira_snapshot_", suffix=".duckdb", dir=SNAPSHOT_PATH.parent)
     os.close(descriptor)

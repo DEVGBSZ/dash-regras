@@ -226,7 +226,22 @@
   right: calc(max(32px, (100vw - 1700px) / 2 + 52px) + 315px);
 }
 .dashboard-grid--general .refresh-jira { height: 38px; padding: 4px; font-size: 11px; }
-.dashboard-grid--general .refresh-status { display: none; }
+.dashboard-grid--general .refresh-status,
+.dashboard-grid--general .refresh-sources { display: none; }
+.dashboard-grid--general .refresh-panel:is(:hover, :focus-within) .refresh-sources {
+  position: absolute;
+  right: 0;
+  width: 280px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  z-index: 8;
+}
+.dashboard-grid--general .refresh-panel:is(:hover, :focus-within) .refresh-sources {
+  display: grid;
+  top: 44px;
+  border-radius: 8px;
+}
 .dashboard-grid--general .refresh-progress { position: absolute; top: 39px; }
 .dashboard-grid--general .general-stages-panel {
   display: flex;

@@ -1,11 +1,15 @@
 """Atualização assíncrona e segura do snapshot usado pelo dashboard."""
 
-from concurrent.futures import ThreadPoolExecutor
+import os
+import time
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from copy import deepcopy
-from datetime import datetime
-from threading import Lock
+from datetime import datetime, timezone
+from threading import Lock, Thread
 
+from data_paths import letters_cache_path, snapshot_path, team_cache_path
 from jira_data import LOCAL_ZONE, get_data, invalidate_cache
+from refresh_status import save_status
 from sync_jira import sync_snapshot
 from team_members import load_team_scope, sync_team_scope
 from sharepoint_data import sync_sharepoint_letters
@@ -40,35 +44,49 @@ def _progress(message, completed, total):
 
 def _refresh():
     failures = []
-    try:
-        report = sync_snapshot(lambda message, completed, total: _set_state(
-            progress=round((completed / total * 72) if total else 0), message=message))
-        if report.get("procedimentos", {}).get("state") == "not_configured":
-            failures.append("Procedimentos (URL do feed não configurada)")
-    except Exception as error:
-        failures.append(f"Jira ({type(error).__name__})")
-
+    results = {key: False for key in ("regras", "procedimentos", "equipes", "cartas")}
     team_warning = ""
-    try:
-        _set_state(progress=75, message="Sincronizando as equipes autorizadas…")
-        sync_team_scope(lambda message: _set_state(progress=82, message=message))
-    except Exception:
-        if load_team_scope():
-            team_warning = " A última lista válida das equipes foi mantida."
-        else:
-            team_warning = " Configure ATLASSIAN_EMAIL e ATLASSIAN_API_TOKEN para liberar os membros da área."
-        failures.append("equipes Atlassian")
+    completed_jobs = 0
+    with ThreadPoolExecutor(max_workers=3, thread_name_prefix="dashboard-source") as sources:
+        jobs = {
+            sources.submit(sync_snapshot): "jira",
+            sources.submit(sync_team_scope): "equipes",
+            sources.submit(sync_sharepoint_letters): "cartas",
+        }
+        for future in as_completed(jobs):
+            source = jobs[future]
+            try:
+                value = future.result()
+                if source == "jira":
+                    for feed in ("regras", "procedimentos"):
+                        state = value.get(feed, {}).get("state")
+                        results[feed] = state == "ok"
+                        if state == "not_configured":
+                            failures.append(f"Jira {feed} (feed não configurado)")
+                        elif state == "partial":
+                            failures.append(f"Jira {feed} (campos incompletos)")
+                        elif state == "stale":
+                            failures.append(f"Jira {feed} (base anterior preservada)")
+                else:
+                    results[source] = True
+            except Exception as error:
+                if source == "jira":
+                    failures.append(f"Jira ({type(error).__name__})")
+                elif source == "equipes":
+                    team_warning = (" A última lista válida das equipes foi mantida." if load_team_scope() else
+                                    " Configure ATLASSIAN_EMAIL e ATLASSIAN_API_TOKEN para liberar os membros da área.")
+                    failures.append("equipes Atlassian")
+                else:
+                    failures.append("SharePoint (autenticação necessária)" if isinstance(error, RuntimeError)
+                                    else f"SharePoint ({type(error).__name__})")
+            completed_jobs += 1
+            _set_state(progress=round(completed_jobs / len(jobs) * 95),
+                       message=f"{source.capitalize()} concluído; verificando as demais fontes…")
 
     try:
-        _set_state(progress=86, message="Sincronizando Acompanhamento Cartas no SharePoint…")
-        sync_sharepoint_letters(lambda message: _set_state(progress=94, message=message))
-    except Exception as error:
-        sharepoint_failure = (
-            "SharePoint (autenticação necessária)"
-            if isinstance(error, RuntimeError)
-            else f"SharePoint ({type(error).__name__})"
-        )
-        failures.append(sharepoint_failure)
+        save_status(results, datetime.now(timezone.utc).isoformat())
+    except OSError:
+        failures.append("registro do estado da sincronização")
 
     try:
         invalidate_cache()
@@ -77,7 +95,7 @@ def _refresh():
         version = finished.isoformat()
         message = (
             "Atualização parcial; bases anteriores preservadas para: " + ", ".join(failures) + "." + team_warning
-            if failures else f"Jira e SharePoint atualizados em {finished.strftime('%d/%m/%Y às %H:%M')}."
+            if failures else f"Jira, equipes e cartas atualizados em {finished.strftime('%d/%m/%Y às %H:%M')}."
         )
         _set_state(running=False, progress=100,
                    message=message, error="; ".join(failures) if failures else None,
@@ -94,3 +112,27 @@ def start_refresh():
         _state.update(running=True, progress=0, message="Iniciando atualização do Jira e do SharePoint…", error=None)
     _executor.submit(_refresh)
     return refresh_state()
+
+
+def start_automatic_refresh():
+    """Atualiza ao iniciar com base antiga e, depois, no intervalo configurado."""
+    default_minutes = "30" if os.environ.get("RAILWAY_ENVIRONMENT_NAME") else "0"
+    try:
+        minutes = float(os.environ.get("DASHBOARD_AUTO_SYNC_MINUTES", default_minutes))
+    except ValueError:
+        minutes = 0
+    if minutes <= 0:
+        return
+    interval = max(300, minutes * 60)
+
+    def schedule():
+        path = snapshot_path()
+        team_credentials = os.environ.get("ATLASSIAN_EMAIL") and os.environ.get("ATLASSIAN_API_TOKEN")
+        if (not path.exists() or time.time() - path.stat().st_mtime >= interval or
+                not letters_cache_path().exists() or (team_credentials and not team_cache_path().exists())):
+            start_refresh()
+        while True:
+            time.sleep(interval)
+            start_refresh()
+
+    Thread(target=schedule, name="dashboard-auto-refresh", daemon=True).start()

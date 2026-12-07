@@ -15,6 +15,7 @@ from pathlib import Path
 from zipfile import is_zipfile
 
 import requests
+from data_paths import letters_cache_path
 from openpyxl import load_workbook
 
 try:
@@ -84,7 +85,7 @@ def _tone(status):
 
 
 def _cache_path():
-    return Path(os.environ.get("SHAREPOINT_CARDS_CACHE_PATH", DEFAULT_CACHE))
+    return letters_cache_path()
 
 
 def _workbook_path():

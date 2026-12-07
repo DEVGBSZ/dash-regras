@@ -14,6 +14,7 @@ import duckdb
 
 from team_members import load_team_scope
 from sharepoint_data import load_letters, source_signature
+from data_paths import snapshot_path
 
 ROOT = Path(__file__).resolve().parent
 LOCAL_ZONE = ZoneInfo("America/Sao_Paulo")
@@ -240,7 +241,7 @@ def build_items(raw_issues, history, comments, subtasks, feed, as_of, team_scope
 
 
 def get_data():
-    snapshot = Path(os.environ.get("JIRA_SNAPSHOT_PATH", ROOT / "jira_snapshot.duckdb"))
+    snapshot = snapshot_path()
     fallback = ROOT.parent / "jira.duckdb"
     path = snapshot if snapshot.exists() else fallback
     return _load(str(path), path.stat().st_mtime_ns if path.exists() else 0, source_signature())

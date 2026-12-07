@@ -7,6 +7,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 import requests
+from data_paths import team_cache_path
 
 
 APP_DIR = Path(__file__).resolve().parent
@@ -17,8 +18,7 @@ TEAM_IDS = tuple(value.strip() for value in os.environ.get(
     "7b3408c8-0503-49fa-b416-805600221ba4",
 ).split(",") if value.strip())
 JIRA_SITE = os.environ.get("ATLASSIAN_JIRA_SITE", "https://centraldeservicosccee.atlassian.net").rstrip("/")
-SNAPSHOT_PATH = Path(os.environ.get("JIRA_SNAPSHOT_PATH", APP_DIR / "jira_snapshot.duckdb"))
-TEAM_CACHE_PATH = Path(os.environ.get("ATLASSIAN_TEAM_CACHE_PATH", SNAPSHOT_PATH.with_name("team_members_cache.json")))
+TEAM_CACHE_PATH = team_cache_path()
 
 
 class TeamSyncError(RuntimeError):

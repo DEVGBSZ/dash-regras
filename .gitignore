@@ -6,6 +6,7 @@ jira_snapshot.duckdb*
 .procedimentos-feed-url
 team_members_cache.json
 sharepoint_cards_cache.json
+refresh_status.json
 .pytest_cache/
 *.log
 comando terminal tela principal.txt

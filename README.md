@@ -1,4 +1,4 @@
-# Dashboard de Demandas e Consultas Técnicas
+# Dashboard de Demandas de Regras e PdC's
 
 Dashboard em Dash para acompanhamento gerencial de demandas e consultas técnicas do Jira.
 
@@ -74,3 +74,28 @@ da fonte com falha é preservado.
 ## Servidor
 
 O objeto WSGI está exposto como `app:server`. O `Procfile` inclui um comando Gunicorn para hospedagem em ambiente Linux.
+
+### Persistência e sincronização automática
+
+Na Railway, conecte um **Volume** ao serviço `dash-regras` com ponto de montagem `/data`.
+O dashboard usa automaticamente `RAILWAY_VOLUME_MOUNT_PATH` para guardar somente o snapshot
+DuckDB do Jira e os caches normalizados de equipes e cartas, além do estado da última
+sincronização. A planilha não é copiada para o volume. O volume precisa ser anexado ao
+serviço em execução; arquivos gravados durante o build não persistem nele.
+
+Em hospedagens diferentes, defina `DASHBOARD_DATA_DIR` para um diretório persistente.
+Os caminhos individuais `JIRA_SNAPSHOT_PATH`, `ATLASSIAN_TEAM_CACHE_PATH`,
+`SHAREPOINT_CARDS_CACHE_PATH` e `DASHBOARD_REFRESH_STATUS_PATH` têm precedência.
+
+Na Railway, a primeira atualização começa ao iniciar se o snapshot estiver ausente ou
+antigo, ou se o cache de cartas estiver ausente. Depois, o processo atualiza as fontes
+a cada 30 minutos. Ajuste com `DASHBOARD_AUTO_SYNC_MINUTES`; use `0` para desativar.
+Na execução local, a atualização automática vem desativada por padrão. O botão
+**Atualizar dados** continua disponível em todos os ambientes. Jira, equipes e cartas
+são buscados em paralelo e o resultado de cada fonte aparece no painel de atualização.
+Se uma fonte falhar, a última base válida dessa fonte é mantida. O horário exibido é o
+da última atualização bem-sucedida, e uma falha na tentativa mais recente é indicada.
+
+O serviço usa um único processo Gunicorn. Caso seja necessário aumentar o número de
+processos ou réplicas, mova o agendamento e o estado compartilhado para um coordenador
+externo antes da mudança para evitar sincronizações simultâneas.

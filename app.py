@@ -7,7 +7,8 @@ from dash import Dash, Input, Output, State, ctx, dcc, html, no_update
 
 from dashboard import dashboard_layout, register_callbacks, sidebar_layout
 from demo_data import get_dataset
-from jira_refresh import refresh_state, start_refresh
+from jira_refresh import refresh_state, start_automatic_refresh, start_refresh
+from refresh_status import source_status_labels
 
 
 APP_DIR = Path(__file__).resolve().parent
@@ -26,6 +27,7 @@ server = app.server
 
 def serve_layout():
     data = get_dataset()
+    refresh = refresh_state()
     version = data["synced_at"].isoformat() if data.get("synced_at") else "sem-versao"
     stamp = data["synced_at"].strftime("%d/%m/%Y às %H:%M") if data.get("synced_at") else "não disponível"
     team_scope = data.get("team_scope", {})
@@ -35,9 +37,9 @@ def serve_layout():
         dcc.Store(id="theme-preference", data="light", storage_type="local"),
         dcc.Store(id="data-mode", data="real", storage_type="memory"),
         dcc.Store(id="jira-data-version", data=version, storage_type="memory"),
-        # O polling só é habilitado enquanto uma sincronização está em andamento.
-        # Mantê-lo ativo em repouso criava requisições e rerenders a cada 3 segundos.
-        dcc.Interval(id="refresh-poll", interval=1000, n_intervals=0, disabled=True),
+        # Uma verificação leve a cada 30 s detecta também atualizações automáticas.
+        dcc.Interval(id="refresh-poll", interval=1000 if refresh["running"] else 30000,
+                     n_intervals=0, disabled=False),
         html.Div([
             html.Div([
                 html.Div(dashboard_layout(data), className="main-column"),
@@ -54,7 +56,11 @@ def serve_layout():
                             html.Span("Atualizar dados"),
                         ], id="refresh-jira", n_clicks=0, className="refresh-jira"),
                         html.Progress(id="refresh-progress", value=0, max=100, className="refresh-progress", style={"display": "none"}),
-                        html.Small(f"Última atualização: {stamp} · {team_status}", id="refresh-status", className="refresh-status", **{"aria-live": "polite"}),
+                        html.Small(refresh["message"] if refresh["running"] else
+                                   f"Última atualização: {stamp} · {team_status}",
+                                   id="refresh-status", className="refresh-status", **{"aria-live": "polite"}),
+                        html.Div([html.Small(label) for label in source_status_labels()],
+                                 id="refresh-sources", className="refresh-sources"),
                     ], className="refresh-panel"),
                 ], className="side-column"),
             ], id="dashboard-grid", className="dashboard-grid"),
@@ -69,9 +75,10 @@ register_callbacks(app)
 
 
 @app.callback(
-    Output("refresh-jira", "disabled"), Output("refresh-poll", "disabled"),
+    Output("refresh-jira", "disabled"), Output("refresh-poll", "interval"),
     Output("refresh-status", "children"), Output("refresh-progress", "value"),
     Output("refresh-progress", "style"), Output("jira-data-version", "data"),
+    Output("refresh-sources", "children"),
     Input("refresh-jira", "n_clicks"), Input("refresh-poll", "n_intervals"),
     State("jira-data-version", "data"), prevent_initial_call=True,
 )
@@ -79,12 +86,14 @@ def refresh_jira_data(clicks, ticks, current_version):
     state = start_refresh() if ctx.triggered_id == "refresh-jira" else refresh_state()
     running = state["running"]
     if ctx.triggered_id == "refresh-poll" and not running and not state.get("finished_at"):
-        return False, False, no_update, no_update, no_update, no_update
+        return False, 30000, no_update, no_update, no_update, no_update, no_update
     message = state["message"]
     if state.get("error"):
         message += " Confira as conexões do Jira e do SharePoint."
     version = state.get("version") if state.get("version") and state.get("version") != current_version else no_update
-    return running, not running, message, state["progress"], ({"display": "block"} if running else {"display": "none"}), version
+    labels = [html.Small(label) for label in source_status_labels()] if not running else no_update
+    return running, 1000 if running else 30000, message, state["progress"], (
+        {"display": "block"} if running else {"display": "none"}), version, labels
 
 app.clientside_callback(
     """function(clicks, theme) {
@@ -105,6 +114,8 @@ app.clientside_callback(
     Output("theme-label", "children"), Output("theme-icon", "className"),
     Output("theme-toggle", "aria-checked"), Input("theme-preference", "data"),
 )
+
+start_automatic_refresh()
 
 
 if __name__ == "__main__":
