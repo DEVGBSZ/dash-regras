@@ -7,6 +7,7 @@ from dash import Dash, Input, Output, State, ctx, dcc, html, no_update
 
 from dashboard import dashboard_layout, register_callbacks, sidebar_layout
 from demo_data import get_dataset
+from jira_data import LOCAL_ZONE
 from jira_refresh import refresh_state, start_automatic_refresh, start_refresh
 from refresh_status import source_status_labels
 
@@ -29,7 +30,7 @@ def serve_layout():
     data = get_dataset()
     refresh = refresh_state()
     version = data["synced_at"].isoformat() if data.get("synced_at") else "sem-versao"
-    stamp = data["synced_at"].strftime("%d/%m/%Y às %H:%M") if data.get("synced_at") else "não disponível"
+    stamp = data["synced_at"].astimezone(LOCAL_ZONE).strftime("%d/%m/%Y às %H:%M") if data.get("synced_at") else "não disponível"
     team_scope = data.get("team_scope", {})
     team_status = (f"{team_scope.get('members', 0)} membros da área" if team_scope.get("configured")
                    else "equipes ainda não sincronizadas")
