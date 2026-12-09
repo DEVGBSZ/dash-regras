@@ -9,6 +9,13 @@ from pathlib import Path
 import requests
 from data_paths import team_cache_path
 
+try:
+    import truststore
+except ImportError:
+    truststore = None
+if truststore and callable(getattr(truststore, "inject_into_ssl", None)):
+    truststore.inject_into_ssl()
+
 
 APP_DIR = Path(__file__).resolve().parent
 ORG_ID = os.environ.get("ATLASSIAN_ORG_ID", "ba61jb15-96bb-1kc7-ka88-k642k4jk16k3")

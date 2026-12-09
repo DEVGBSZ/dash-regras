@@ -11,8 +11,9 @@
     let matches = 0;
     cards.forEach((card) => {
       const title = normalize(card.dataset.letterTitle);
+      const key = normalize(card.dataset.letterKey);
       const process = normalize(card.dataset.letterProcess);
-      const found = !query || title.includes(query) || process.includes(query) ||
+      const found = !query || title.includes(query) || key.includes(query) || process.includes(query) ||
         (numericQuery && process.replace(/\D/g, "").includes(digits));
       card.hidden = !found;
       if (found) matches += 1;

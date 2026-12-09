@@ -6,7 +6,7 @@ import tempfile
 from datetime import datetime
 from pathlib import Path
 
-from data_paths import letters_cache_path, refresh_status_path, team_cache_path
+from data_paths import refresh_status_path, team_cache_path
 from jira_data import LOCAL_ZONE, get_data
 
 
@@ -31,7 +31,11 @@ def save_status(results, attempted_at):
     previous = read_status()
     for key, success in results.items():
         entry = dict(previous.get(key) or {})
+        if key == "cartas" and entry.get("origin") != "jira":
+            entry.pop("last_success", None)
         entry.update(last_attempt=attempted_at, ok=bool(success))
+        if key == "cartas":
+            entry["origin"] = "jira"
         if success:
             entry["last_success"] = attempted_at
         previous[key] = entry
@@ -75,11 +79,13 @@ def source_status_labels():
         "regras": feeds.get("regras", {}).get("synced_at") or (jira_stamp if feeds.get("regras", {}).get("state") == "ok" else None),
         "procedimentos": feeds.get("procedimentos", {}).get("synced_at") or (jira_stamp if feeds.get("procedimentos", {}).get("state") == "ok" else None),
         "equipes": _file_stamp(team_cache_path()),
-        "cartas": _file_stamp(letters_cache_path()),
+        "cartas": feeds.get("cartas", {}).get("synced_at") or (jira_stamp if feeds.get("cartas", {}).get("state") == "ok" else None),
     }
     labels = []
     for key, name in SOURCES:
         entry = report.get(key) or {}
+        if key == "cartas" and (entry.get("origin") != "jira" or "cartas" not in feeds):
+            entry = {}
         stamp = entry.get("last_success") or stamps[key]
         label = f"{name}: {_label(stamp)}"
         if entry.get("ok") is False:

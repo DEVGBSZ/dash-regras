@@ -1,5 +1,6 @@
 """Abre o protótipo local no navegador ao iniciar o executável."""
 
+import os
 import socket
 import threading
 import webbrowser
@@ -17,13 +18,17 @@ def available_port(start=8060, end=8100):
 
 
 def main():
+    # O executável permanece aberto enquanto o dashboard é usado; a atualização
+    # automática pode ser desligada com DASHBOARD_AUTO_SYNC_MINUTES=0.
+    os.environ.setdefault("DASHBOARD_AUTO_SYNC_MINUTES", "30")
     from app import app
 
     port = available_port()
     address = f"http://127.0.0.1:{port}/"
     print(f"Protótipo iniciado em {address}")
     print("Mantenha esta janela aberta enquanto testa a tela. Feche-a para encerrar.")
-    threading.Timer(1.5, webbrowser.open, args=(address,)).start()
+    if os.environ.get("DASHBOARD_SKIP_BROWSER") != "1":
+        threading.Timer(1.5, webbrowser.open, args=(address,)).start()
     app.run(host="127.0.0.1", port=port, debug=False, use_reloader=False)
 
 

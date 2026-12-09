@@ -11,6 +11,7 @@ from pathlib import Path
 import duckdb
 import requests
 from data_paths import snapshot_path
+from letters_data import normalize_letters
 
 APP_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(APP_DIR))
@@ -20,11 +21,17 @@ SNAPSHOT_PATH = snapshot_path()
 ENTITIES = {"issues": "Issues", "comments": "Comments", "history": "History",
             "categorias": "Categorias", "subtarefas": "Subtarefas", "palavras_chave": "Palavras-chave"}
 PROCEDURES_ENTITIES = {key: ENTITIES[key] for key in ("issues", "history")}
+LETTERS_ENTITIES = {"issues": "Issues"}
+FEED_ENTITIES = {"regras": ENTITIES, "procedimentos": PROCEDURES_ENTITIES,
+                 "cartas": LETTERS_ENTITIES}
 
 
-def _fetch_entity(entity, url):
+def _fetch_entity(entity, url, progress_callback=None, max_empty_pages=12):
     with requests.Session() as session:
-        return fetch_odata_entity(entity, session, feed_base_url=url)
+        return fetch_odata_entity(
+            entity, session, progress_callback=progress_callback, feed_base_url=url,
+            max_seconds=90, max_consecutive_empty_pages=max_empty_pages,
+        )
 
 
 def _previous_frames(feed, tables):
@@ -59,18 +66,21 @@ def sync_snapshot(progress_callback=None):
     report = {}
     previous_stamps = _previous_feed_stamps()
     completed = 0
-    total = len(ENTITIES) + len(PROCEDURES_ENTITIES)
+    total = sum(len(entities) for entities in FEED_ENTITIES.values())
 
-    def progress(message):
+    def progress(message, fraction=0):
         if progress_callback:
-            progress_callback(message, completed, total)
+            progress_callback(message, completed + fraction, total)
 
     successful_feeds = 0
-    with ThreadPoolExecutor(max_workers=3, thread_name_prefix="jira-odata") as pool:
-        for feed in ("regras", "procedimentos"):
-            entities = ENTITIES if feed == "regras" else PROCEDURES_ENTITIES
+    configured = {}
+    counts_by_feed = {feed: {} for feed in FEED_ENTITIES}
+    errors_by_feed = {feed: [] for feed in FEED_ENTITIES}
+    error_reasons = {feed: {} for feed in FEED_ENTITIES}
+    with ThreadPoolExecutor(max_workers=4, thread_name_prefix="jira-odata") as pool:
+        for feed, entities in FEED_ENTITIES.items():
             try:
-                url, _ = get_feed_configuration(feed)
+                configured[feed], _ = get_feed_configuration(feed)
             except RuntimeError:
                 old = _previous_frames(feed, entities)
                 frames.update(old)
@@ -78,41 +88,70 @@ def sync_snapshot(progress_callback=None):
                                 "errors": [], "reason": "feed_not_configured",
                                 "synced_at": previous_stamps.get(feed)}
                 completed += len(entities)
-                progress(f"Feed de {feed} nÃ£o configurado; seguindo com os demais dados.")
-                continue
-            counts, errors = {}, []
-            jobs = {pool.submit(_fetch_entity, entity, url): (table, entity)
-                    for table, entity in entities.items()}
-            for future in as_completed(jobs):
-                table, entity = jobs[future]
-                progress(f"Atualizando {feed}: {entity}â€¦")
-                try:
-                    frame = future.result()
-                    counts[table] = len(frame)
-                    if len(frame.columns):
-                        frames[f"{feed}_{table}"] = frame
-                except Exception:
-                    # NÃ£o registrar exceÃ§Ãµes HTTP que possam conter a URL autenticada.
-                    errors.append(table)
-                    print(f"NÃ£o foi possÃ­vel ler {feed}/{table}.")
-                completed += 1
-                progress(f"{feed}: {entity} concluÃ­do.")
-            old = _previous_frames(feed, entities) if errors or not counts.get("issues") else {}
-            if not counts.get("issues"):
-                for table in entities:
-                    frames.pop(f"{feed}_{table}", None)
-                frames.update(old)
-                report[feed] = {"state": "stale", "errors": ["issues"],
-                                "counts": {"issues": len(old[f"{feed}_issues"]) if f"{feed}_issues" in old else 0},
-                                "synced_at": previous_stamps.get(feed)}
-                continue
-            successful_feeds += 1
-            for table in errors:
-                if f"{feed}_{table}" in old:
-                    frames[f"{feed}_{table}"] = old[f"{feed}_{table}"]
-            report[feed] = {"state": "partial" if errors else "ok", "counts": counts,
-                            "errors": errors, "synced_at": (previous_stamps.get(feed) if errors else
-                                                              datetime.now(timezone.utc).isoformat())}
+                progress(f"Feed de {feed} nao configurado; seguindo com os demais dados.")
+
+        def page_progress(event, feed_name):
+            page = event.get("page") or 1
+            fraction = min(0.9, page / (page + 4))
+            progress(f"{feed_name}: {event.get('message', 'consultando pagina')}", fraction)
+
+        # Agenda uma entidade de cada feed por vez, incluindo Cartas desde o inicio.
+        entity_lists = {feed: list(entities.items()) for feed, entities in FEED_ENTITIES.items()}
+        jobs = {}
+        for index in range(max(map(len, entity_lists.values()))):
+            for feed, entities in entity_lists.items():
+                if feed not in configured or index >= len(entities):
+                    continue
+                table, entity = entities[index]
+                callback = lambda event, name=feed: page_progress(event, name)
+                future = pool.submit(_fetch_entity, entity, configured[feed], callback,
+                                     6 if feed == "cartas" else 12)
+                jobs[future] = (feed, table, entity)
+
+        for future in as_completed(jobs):
+            feed, table, entity = jobs[future]
+            try:
+                frame = future.result()
+                if feed == "cartas" and table == "issues":
+                    frame = normalize_letters(frame)
+                counts_by_feed[feed][table] = len(frame)
+                if len(frame.columns):
+                    frames[f"{feed}_{table}"] = frame
+            except Exception as error:
+                # Nao registrar excecoes HTTP que possam conter a URL autenticada.
+                errors_by_feed[feed].append(table)
+                error_reasons[feed][table] = (
+                    "empty_pagination" if "páginas vazias consecutivas" in str(error) else
+                    "timeout" if isinstance(error, TimeoutError) else "fetch_failed"
+                )
+                print(f"Nao foi possivel ler {feed}/{table}.")
+            completed += 1
+            progress(f"{feed}: {entity} concluido.")
+
+    for feed, entities in FEED_ENTITIES.items():
+        if feed not in configured:
+            continue
+        counts, errors = counts_by_feed[feed], errors_by_feed[feed]
+        # Um resultado vazio completo de Cartas e valido: a ultima carta pode
+        # ter sido removida no Jira e nao deve permanecer no painel.
+        empty_letters = feed == "cartas" and counts.get("issues") == 0 and not errors
+        old = _previous_frames(feed, entities) if errors or (not counts.get("issues") and not empty_letters) else {}
+        if not counts.get("issues") and not empty_letters:
+            for table in entities:
+                frames.pop(f"{feed}_{table}", None)
+            frames.update(old)
+            report[feed] = {"state": "stale", "errors": ["issues"],
+                            "counts": {"issues": len(old[f"{feed}_issues"]) if f"{feed}_issues" in old else 0},
+                            "reason": error_reasons[feed].get("issues", "empty_issues"),
+                            "synced_at": previous_stamps.get(feed)}
+            continue
+        successful_feeds += 1
+        for table in errors:
+            if f"{feed}_{table}" in old:
+                frames[f"{feed}_{table}"] = old[f"{feed}_{table}"]
+        report[feed] = {"state": "partial" if errors else "ok", "counts": counts,
+                        "errors": errors, "synced_at": (previous_stamps.get(feed) if errors else
+                                                          datetime.now(timezone.utc).isoformat())}
     if not successful_feeds:
         raise RuntimeError("Nenhum feed Jira pôde ser atualizado; base anterior preservada.")
     SNAPSHOT_PATH.parent.mkdir(parents=True, exist_ok=True)

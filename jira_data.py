@@ -13,7 +13,6 @@ from zoneinfo import ZoneInfo
 import duckdb
 
 from team_members import load_team_scope
-from sharepoint_data import load_letters, source_signature
 from data_paths import snapshot_path
 
 ROOT = Path(__file__).resolve().parent
@@ -244,7 +243,7 @@ def get_data():
     snapshot = snapshot_path()
     fallback = ROOT.parent / "jira.duckdb"
     path = snapshot if snapshot.exists() else fallback
-    return _load(str(path), path.stat().st_mtime_ns if path.exists() else 0, source_signature())
+    return _load(str(path), path.stat().st_mtime_ns if path.exists() else 0)
 
 
 def invalidate_cache():
@@ -253,9 +252,9 @@ def invalidate_cache():
 
 
 @lru_cache(maxsize=2)
-def _load(path, modified, letters_signature):
+def _load(path, modified):
     result = dict(items=[], studies=[], feeds={}, synced_at=None, source="Jira / Appfire", errors=[], raw_count=0,
-                  letters=load_letters())
+                  letters=[])
     team_scope = load_team_scope()
     if team_scope:
         result["team_scope"] = {"configured": True, "synced_at": team_scope.get("synced_at"),
@@ -275,7 +274,9 @@ def _load(path, modified, letters_signature):
                 stamp, report = con.execute("SELECT CAST(synced_at AS VARCHAR), report FROM snapshot_meta LIMIT 1").fetchone()
                 result["synced_at"] = date_value(stamp)
                 result["feeds"] = json.loads(report)
-                feeds = [(feed, feed + "_") for feed in result["feeds"] if result["feeds"][feed]["state"] != "not_configured"]
+                result["letters"] = rows(con, "cartas_issues", tables)
+                feeds = [(feed, feed + "_") for feed in ("regras", "procedimentos")
+                         if result["feeds"].get(feed, {}).get("state") != "not_configured"]
             else:
                 result["source"] = "Jira / Appfire · base local anterior"
                 stamp_rows = rows(con, "meta_sync", tables)

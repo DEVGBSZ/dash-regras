@@ -1,6 +1,7 @@
 """Localização dos dados gerados pelo dashboard, inclusive no volume da Railway."""
 
 import os
+import sys
 from pathlib import Path
 
 
@@ -11,7 +12,12 @@ def data_path(filename, override=None):
     if override and os.environ.get(override):
         return Path(os.environ[override]).expanduser()
     root = os.environ.get("DASHBOARD_DATA_DIR") or os.environ.get("RAILWAY_VOLUME_MOUNT_PATH")
-    return Path(root).expanduser() / filename if root else APP_DIR / filename
+    if root:
+        return Path(root).expanduser() / filename
+    if getattr(sys, "frozen", False):
+        local_data = os.environ.get("LOCALAPPDATA") or str(Path.home() / "AppData" / "Local")
+        return Path(local_data) / "Dashboard GRPC" / filename
+    return APP_DIR / filename
 
 
 def snapshot_path():
@@ -20,10 +26,6 @@ def snapshot_path():
 
 def team_cache_path():
     return data_path("team_members_cache.json", "ATLASSIAN_TEAM_CACHE_PATH")
-
-
-def letters_cache_path():
-    return data_path("sharepoint_cards_cache.json", "SHAREPOINT_CARDS_CACHE_PATH")
 
 
 def refresh_status_path():

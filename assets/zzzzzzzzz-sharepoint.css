@@ -73,6 +73,8 @@
   line-height: 1.4;
 }
 
+.letter-jira-link { margin-top: 14px; }
+
 @media (max-width: 720px) {
   .letter-details {
     grid-template-columns: 1fr;

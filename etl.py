@@ -22,17 +22,21 @@ urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
 APP_DIR = Path(sys.executable).resolve().parent if getattr(sys, "frozen", False) else Path(__file__).resolve().parent
 DUCKDB_PATH = str(APP_DIR / "jira.duckdb")
 PROCEDURES_DUCKDB_PATH = str(APP_DIR / "procedimentos.duckdb")
+CARTAS_DUCKDB_PATH = str(APP_DIR / "cartas.duckdb")
 
 # Mantem o feed atual funcional; novas chaves devem ser configuradas no ambiente.
 LEGACY_RULES_FEED_URL = "https://bi-reports.appfire.app/aio-app/rest/aio-cn/1.0/powerbi/export/NGI5NWQ0MDktOWVhMi00M2E5LWJiODctYWYxYjU5YWM5"
 FEED_URL_ENV_VARS = {
     "regras": "JIRA_REGRAS_FEED_URL",
     "procedimentos": "JIRA_PROCEDIMENTOS_FEED_URL",
+    "cartas": "JIRA_CARTAS_FEED_URL",
 }
-PROCEDURES_LOCAL_FEED_FILE = Path(__file__).resolve().parent / ".procedimentos-feed-url"
+PROCEDURES_LOCAL_FEED_FILE = APP_DIR / ".procedimentos-feed-url"
+LETTERS_LOCAL_FEED_FILE = APP_DIR / ".cartas-feed-url"
 FEED_DATABASE_PATHS = {
     "regras": DUCKDB_PATH,
     "procedimentos": PROCEDURES_DUCKDB_PATH,
+    "cartas": CARTAS_DUCKDB_PATH,
 }
 
 ENTITIES = [
@@ -57,6 +61,8 @@ def get_feed_configuration(feed_name: str):
     feed_url = os.environ.get(FEED_URL_ENV_VARS[name], "").strip()
     if not feed_url and name == "procedimentos" and PROCEDURES_LOCAL_FEED_FILE.is_file():
         feed_url = PROCEDURES_LOCAL_FEED_FILE.read_text(encoding="utf-8").strip()
+    if not feed_url and name == "cartas" and LETTERS_LOCAL_FEED_FILE.is_file():
+        feed_url = LETTERS_LOCAL_FEED_FILE.read_text(encoding="utf-8").strip()
     if not feed_url and name == "regras":
         feed_url = LEGACY_RULES_FEED_URL
     if not feed_url:
@@ -82,7 +88,9 @@ def fetch_odata_entity(
     entity_name: str,
     session: requests.Session,
     progress_callback=None,
-    feed_base_url=None
+    feed_base_url=None,
+    max_seconds=None,
+    max_consecutive_empty_pages=None,
 ) -> pd.DataFrame:
     """Busca todos os registros de uma entidade OData lidando com paginação @odata.nextLink."""
     if not feed_base_url:
@@ -93,18 +101,25 @@ def fetch_odata_entity(
     
     print(f"📥 Buscando '{entity_name}'...", end="", flush=True)
     start_t = time.time()
+    empty_pages = 0
     
     while url:
+        if max_seconds is not None and time.time() - start_t >= max_seconds:
+            raise TimeoutError(f"Tempo limite atingido ao consultar '{entity_name}'.")
         data = None
         last_error = None
 
         for attempt in range(1, MAX_PAGE_ATTEMPTS + 1):
+            remaining = max_seconds - (time.time() - start_t) if max_seconds is not None else None
+            if remaining is not None and remaining <= 0:
+                raise TimeoutError(f"Tempo limite atingido ao consultar '{entity_name}'.")
             try:
                 resp = session.get(
                     url,
                     headers={"Accept": "application/json"},
                     verify=False,
-                    timeout=REQUEST_TIMEOUT
+                    timeout=(REQUEST_TIMEOUT if remaining is None else
+                             (REQUEST_TIMEOUT[0], max(1, min(60, remaining))))
                 )
                 resp.raise_for_status()
                 data = resp.json()
@@ -117,6 +132,8 @@ def fetch_odata_entity(
                         break
                 if attempt < MAX_PAGE_ATTEMPTS:
                     wait_seconds = min(2 ** attempt, 15)
+                    if remaining is not None:
+                        wait_seconds = min(wait_seconds, max(0, max_seconds - (time.time() - start_t)))
                     if progress_callback:
                         progress_callback({
                             "entity": entity_name,
@@ -143,6 +160,9 @@ def fetch_odata_entity(
         items = data.get("value", [])
         records.extend(items)
         url = data.get("@odata.nextLink")
+        empty_pages = empty_pages + 1 if not items and url else 0
+        if max_consecutive_empty_pages is not None and empty_pages >= max_consecutive_empty_pages:
+            raise RuntimeError(f"Paginação de '{entity_name}' retornou {empty_pages} páginas vazias consecutivas.")
         if progress_callback:
             progress_callback({
                 "entity": entity_name,

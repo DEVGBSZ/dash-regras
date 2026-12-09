@@ -90,7 +90,7 @@ def refresh_jira_data(clicks, ticks, current_version):
         return False, 30000, no_update, no_update, no_update, no_update, no_update
     message = state["message"]
     if state.get("error"):
-        message += " Confira as conexões do Jira e do SharePoint."
+        message += " Confira os conectores Jira e a conexão das equipes."
     version = state.get("version") if state.get("version") and state.get("version") != current_version else no_update
     labels = [html.Small(label) for label in source_status_labels()] if not running else no_update
     return running, 1000 if running else 30000, message, state["progress"], (

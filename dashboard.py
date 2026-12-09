@@ -7,6 +7,7 @@ from datetime import datetime, timedelta
 from calendar import monthrange
 from functools import lru_cache
 import json
+from urllib.parse import quote
 
 import dash_bootstrap_components as dbc
 import plotly.graph_objects as go
@@ -656,7 +657,7 @@ def sidebar_layout(data):
                       html.Div([badge(letter["status"], letter["tone"]), html.H3(letter["title"]), html.P(letter["description"])]),
                   ], className="action-card") for letter in data.get("letters", [])[:2]],
                   html.Button("Ver todas as cartas", id="letters-open", n_clicks=0, className="sidebar-open-button"),
-                  missing("Acompanhamento de cartas", "Não foram encontrados registros na aba Acompanhamento Cartas da planilha do SharePoint.") if not data.get("letters") else None], className="surface side-card cards-section")
+                  missing("Acompanhamento de cartas", "Não foram encontrados registros no conector Jira de Cartas.") if not data.get("letters") else None], className="surface side-card cards-section")
     unassigned = [i for i in active_items(data) if i["kind"] == "Consultas técnicas" and not i["owner"]]
     queue_section = html.Section([
         html.H2("Consultas sem responsável", className="section-title"), html.P(f"{len(unassigned)} consultas aguardando atribuição"),
@@ -683,17 +684,24 @@ def sidebar_window(data, view):
     letters = data.get("letters", [])
     return html.Div([
         html.Div([html.Article([
-            badge(letter["status"], letter["tone"]), html.H3(letter["title"]), html.P(letter["description"]),
+            badge(letter["status"], letter["tone"]), html.H3(letter["title"]),
             html.Dl([
                 *[html.Div([html.Dt(label), html.Dd(letter.get(field))], className="letter-detail")
-                  for label, field in (("Processo", "process"), ("Frente", "front"), ("Ponto focal", "owner"),
+                  for label, field in (("Chave Jira", "key"), ("Número da carta", "letter_number"),
+                                       ("Processo / SEI", "process"), ("Relator", "reporter"),
+                                       ("Frente", "front"), ("Ponto focal", "owner"),
                                        ("Participantes", "participants"), ("Recebimento", "received_date"),
                                        ("Envio previsto", "planned_send"), ("Prazo regulatório", "regulatory_deadline"))
                   if letter.get(field)]
             ], className="letter-details"),
+            html.A(["Abrir carta no Jira ", icon("fa-arrow-up-right-from-square")],
+                   href=f"{JIRA_BASE_URL}/browse/{quote(letter['key'], safe='')}",
+                   target="_blank", rel="noopener noreferrer",
+                   className="issue-jira-link letter-jira-link") if letter.get("key") else None,
         ], className="letter-window-card", **{"data-letter-title": letter["title"],
+                                             "data-letter-key": letter.get("key") or "",
                                              "data-letter-process": letter.get("process") or ""}) for letter in letters], className="sidebar-window-grid") if letters else
-        html.P("Nenhum registro foi encontrado na aba Acompanhamento Cartas do SharePoint."),
+        html.P("Nenhum registro foi encontrado no conector Jira de Cartas."),
     ])
 
 
@@ -952,9 +960,9 @@ def dashboard_layout(data):
             ], className="letters-dialog-header"),
             html.Div([
                 html.P(f"{len(data.get('letters', []))} cartas", id="letters-dialog-count", className="muted"),
-                html.Label("Buscar cartas por título ou número do processo", htmlFor="letters-dialog-search",
+                html.Label("Buscar cartas por título, chave ou número do processo", htmlFor="letters-dialog-search",
                            className="visually-hidden"),
-                dbc.Input(id="letters-dialog-search", type="search", placeholder="Buscar título ou número do processo",
+                dbc.Input(id="letters-dialog-search", type="search", placeholder="Buscar título, chave ou número do processo",
                           autoComplete="off"),
             ], className="letters-dialog-toolbar"),
             html.P("Nenhuma carta encontrada para esta pesquisa.", id="letters-dialog-empty", hidden=True,

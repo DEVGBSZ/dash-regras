@@ -7,12 +7,11 @@ from copy import deepcopy
 from datetime import datetime, timezone
 from threading import Lock, Thread
 
-from data_paths import letters_cache_path, snapshot_path, team_cache_path
+from data_paths import snapshot_path, team_cache_path
 from jira_data import LOCAL_ZONE, get_data, invalidate_cache
 from refresh_status import save_status
 from sync_jira import sync_snapshot
 from team_members import load_team_scope, sync_team_scope
-from sharepoint_data import sync_sharepoint_letters
 
 
 _executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="jira-refresh")
@@ -38,27 +37,27 @@ def refresh_state():
 
 
 def _progress(message, completed, total):
-    percentage = round(completed / total * 100) if total else 0
-    _set_state(progress=percentage, message=message)
+    percentage = min(90, round(completed / total * 90)) if total else 0
+    with _lock:
+        _state["progress"] = max(_state["progress"], percentage)
+        _state["message"] = message
 
 
 def _refresh():
     failures = []
     results = {key: False for key in ("regras", "procedimentos", "equipes", "cartas")}
     team_warning = ""
-    completed_jobs = 0
     with ThreadPoolExecutor(max_workers=3, thread_name_prefix="dashboard-source") as sources:
         jobs = {
-            sources.submit(sync_snapshot): "jira",
+            sources.submit(sync_snapshot, progress_callback=_progress): "jira",
             sources.submit(sync_team_scope): "equipes",
-            sources.submit(sync_sharepoint_letters): "cartas",
         }
         for future in as_completed(jobs):
             source = jobs[future]
             try:
                 value = future.result()
                 if source == "jira":
-                    for feed in ("regras", "procedimentos"):
+                    for feed in ("regras", "procedimentos", "cartas"):
                         state = value.get(feed, {}).get("state")
                         results[feed] = state == "ok"
                         if state == "not_configured":
@@ -66,7 +65,12 @@ def _refresh():
                         elif state == "partial":
                             failures.append(f"Jira {feed} (campos incompletos)")
                         elif state == "stale":
-                            failures.append(f"Jira {feed} (base anterior preservada)")
+                            reason = value.get(feed, {}).get("reason")
+                            detail = ("Appfire retornou páginas vazias" if reason == "empty_pagination" else
+                                      "tempo limite do Appfire" if reason == "timeout" else
+                                      "base anterior preservada")
+                            failures.append(f"Jira {feed} ({detail}; base anterior preservada)" if reason in
+                                            ("empty_pagination", "timeout") else f"Jira {feed} ({detail})")
                 else:
                     results[source] = True
             except Exception as error:
@@ -76,12 +80,9 @@ def _refresh():
                     team_warning = (" A última lista válida das equipes foi mantida." if load_team_scope() else
                                     " Configure ATLASSIAN_EMAIL e ATLASSIAN_API_TOKEN para liberar os membros da área.")
                     failures.append("equipes Atlassian")
-                else:
-                    failures.append("SharePoint (autenticação necessária)" if isinstance(error, RuntimeError)
-                                    else f"SharePoint ({type(error).__name__})")
-            completed_jobs += 1
-            _set_state(progress=round(completed_jobs / len(jobs) * 95),
-                       message=f"{source.capitalize()} concluído; verificando as demais fontes…")
+            with _lock:
+                _state["progress"] = max(_state["progress"], 92 if source == "jira" else 5)
+                _state["message"] = f"{source.capitalize()} concluído; verificando as demais fontes…"
 
     try:
         save_status(results, datetime.now(timezone.utc).isoformat())
@@ -89,13 +90,14 @@ def _refresh():
         failures.append("registro do estado da sincronização")
 
     try:
+        _set_state(progress=95, message="Aplicando os dados atualizados ao dashboard…")
         invalidate_cache()
         get_data()
         finished = datetime.now(LOCAL_ZONE)
         version = finished.isoformat()
         message = (
             "Atualização parcial; bases anteriores preservadas para: " + ", ".join(failures) + "." + team_warning
-            if failures else f"Jira, equipes e cartas atualizados em {finished.strftime('%d/%m/%Y às %H:%M')}."
+            if failures else f"Jira e equipes atualizados em {finished.strftime('%d/%m/%Y às %H:%M')}."
         )
         _set_state(running=False, progress=100,
                    message=message, error="; ".join(failures) if failures else None,
@@ -109,7 +111,7 @@ def start_refresh():
     with _lock:
         if _state["running"]:
             return deepcopy(_state)
-        _state.update(running=True, progress=0, message="Iniciando atualização do Jira e do SharePoint…", error=None)
+        _state.update(running=True, progress=0, message="Iniciando atualização dos feeds Jira e equipes…", error=None)
     _executor.submit(_refresh)
     return refresh_state()
 
@@ -129,7 +131,8 @@ def start_automatic_refresh():
         path = snapshot_path()
         team_credentials = os.environ.get("ATLASSIAN_EMAIL") and os.environ.get("ATLASSIAN_API_TOKEN")
         if (not path.exists() or time.time() - path.stat().st_mtime >= interval or
-                not letters_cache_path().exists() or (team_credentials and not team_cache_path().exists())):
+                "cartas" not in get_data().get("feeds", {}) or
+                (team_credentials and not team_cache_path().exists())):
             start_refresh()
         while True:
             time.sleep(interval)
