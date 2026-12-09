@@ -691,13 +691,19 @@ def sidebar_window(data, view):
                                        ("Processo / SEI", "process"), ("Relator", "reporter"),
                                        ("Frente", "front"), ("Ponto focal", "owner"),
                                        ("Participantes", "participants"), ("Recebimento", "received_date"),
+                                       ("Data de envio", "sent_date"),
                                        ("Envio previsto", "planned_send"), ("Prazo regulatório", "regulatory_deadline"))
                   if letter.get(field)]
             ], className="letter-details"),
-            html.A(["Abrir carta no Jira ", icon("fa-arrow-up-right-from-square")],
-                   href=f"{JIRA_BASE_URL}/browse/{quote(letter['key'], safe='')}",
-                   target="_blank", rel="noopener noreferrer",
-                   className="issue-jira-link letter-jira-link") if letter.get("key") else None,
+            html.Div([
+                html.A(["Abrir carta no Jira ", icon("fa-arrow-up-right-from-square")],
+                       href=f"{JIRA_BASE_URL}/browse/{quote(letter['key'], safe='')}",
+                       target="_blank", rel="noopener noreferrer",
+                       className="issue-jira-link") if letter.get("key") else None,
+                html.A(["Abrir no SEI ", icon("fa-arrow-up-right-from-square")],
+                       href=letter["sei_url"], target="_blank", rel="noopener noreferrer",
+                       className="issue-jira-link") if letter.get("sei_url") else None,
+            ], className="letter-links"),
         ], className="letter-window-card", **{"data-letter-title": letter["title"],
                                              "data-letter-key": letter.get("key") or "",
                                              "data-letter-process": letter.get("process") or ""}) for letter in letters], className="sidebar-window-grid") if letters else

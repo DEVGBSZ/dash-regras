@@ -34,6 +34,32 @@ class LettersDataTests(unittest.TestCase):
         self.assertEqual(letter["tone"], "blue")
         self.assertEqual(letter["planned_send"], "11/12/2026")
 
+    def test_renamed_sei_field_and_actual_send_date(self):
+        frame = pd.DataFrame([{
+            "chave": "CARTA-3", "tipo_de_item": "Carta Enviada",
+            "processo_sei": "03020.000027/2025-19",
+            "link_do_sei": "https://ccee.sei.gov.br/sei/controlador.php?id_procedimento=168067",
+            "envio_da_carta": "2026-12-09T00:00:00.000Z",
+        }])
+        letter = normalize_letters(frame).to_dict(orient="records")[0]
+        self.assertEqual(letter["process"], "03020.000027/2025-19")
+        self.assertEqual(letter["sei_url"], "https://ccee.sei.gov.br/sei/controlador.php?id_procedimento=168067")
+        self.assertEqual(letter["sent_date"], "09/12/2026")
+        self.assertIsNone(letter["received_date"])
+
+    def test_empty_fields_remain_none_with_multiple_letters(self):
+        frame = pd.DataFrame([
+            {"chave": "CARTA-3", "tipo_de_item": "Carta Enviada", "numero_da_carta": None},
+            {"chave": "CARTA-2", "tipo_de_item": "Carta Recebida", "numero_da_carta": "37/2026"},
+        ])
+        letters = normalize_letters(frame).to_dict(orient="records")
+        self.assertIsNone(letters[0]["letter_number"])
+        self.assertEqual(letters[1]["letter_number"], "37/2026")
+
+    def test_unsafe_sei_link_is_not_displayed(self):
+        frame = pd.DataFrame([{"chave": "CARTA-4", "link_do_sei": "javascript:alert(1)"}])
+        self.assertIsNone(normalize_letters(frame).to_dict(orient="records")[0]["sei_url"])
+
 
 if __name__ == "__main__":
     unittest.main()

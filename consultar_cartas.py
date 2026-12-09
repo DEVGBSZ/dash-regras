@@ -53,6 +53,7 @@ def main():
             ("Processo / SEI", letter["process"]),
             ("Relator", letter["reporter"]),
             ("Recebimento", letter["received_date"]),
+            ("Data de envio", letter["sent_date"]),
         )
         print()
         for label, value in values:

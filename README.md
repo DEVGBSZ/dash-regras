@@ -74,8 +74,8 @@ No PowerShell, dentro desta pasta, execute:
 .\.venv\Scripts\python.exe .\consultar_cartas.py
 ```
 
-O comando mostra chave, título, status, número da carta, processo/SEI, relator e
-recebimento diretamente do conector Appfire de Cartas. Campos não exportados aparecem
+O comando mostra chave, título, status, número da carta, processo/SEI, relator,
+recebimento e data de envio diretamente do conector Appfire de Cartas. Campos vazios ou não exportados aparecem
 como `[não exportado]`. Ele não altera o snapshot do dashboard. Se o Appfire continuar
 enviando páginas vazias, a consulta informa que não foi concluída; não interpreta
 isso como ausência de cartas. Para investigar mais páginas, use
@@ -91,14 +91,11 @@ arquivo local `.cartas-feed-url`, ignorado pelo Git. O feed é guardado no mesmo
 snapshot DuckDB de Regras e PdC. A planilha anterior não é mais consultada. Em caso
 de falha do conector, o último conjunto válido de cartas do Jira é preservado.
 
-O conector anterior retornava páginas vazias continuamente. O conector atual,
-criado com uma seleção mínima de campos, retorna `CARTA-1` com chave, resumo,
-tipo e status. Esses dados são suficientes para exibir a carta no painel.
-Processo/SEI, número da carta, relator e data de recebimento ainda não são
-exportados pelo conector novo. Para incluí-los, adicione gradualmente
-**Relator: Name** em Users, **Link do SEI ou número de processo** e
-**Número da carta** em Custom, e **Data de recebimento** em Dates. Salve e execute
-`consultar_cartas.py` após cada alteração, mantendo os demais grupos desmarcados.
+No conector atual, o número do processo está no campo **Processo SEI** e o endereço
+do processo está em **Link do SEI**. Para cartas enviadas, selecione também
+**Envio da Carta** (tipo data) no Appfire. O dashboard só exibe a data de envio
+quando esse campo contém um valor no Jira. Depois de alterar a seleção de campos,
+salve o conector e execute `consultar_cartas.py` para conferir o retorno.
 
 Ao clicar em **Atualizar dados**, o mesmo processo atualiza os três conectores Jira e as equipes autorizadas.
 Se uma fonte falhar, as demais continuam sendo atualizadas e o último conjunto válido

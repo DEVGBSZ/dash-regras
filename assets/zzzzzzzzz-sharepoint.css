@@ -73,7 +73,7 @@
   line-height: 1.4;
 }
 
-.letter-jira-link { margin-top: 14px; }
+.letter-links { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
 
 @media (max-width: 720px) {
   .letter-details {
