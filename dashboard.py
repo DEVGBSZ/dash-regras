@@ -217,7 +217,8 @@ def general_stages_view(data, period="year", year=None, month=None, theme="light
         html.Div([
             html.Button([icon(symbol), html.Span([html.Strong(label), html.Small(detail)]),
                          html.B(str(count)), icon("fa-arrow-right")],
-                        id={"type": "sidebar-open", "view": "general-" + view},
+                        id="general-letters-open" if view == "cards" else
+                           {"type": "sidebar-open", "view": "general-" + view},
                         n_clicks=0, className="general-highlight")
             for label, count, detail, view, symbol in highlights
         ], className="general-highlights"),
@@ -682,18 +683,23 @@ def sidebar_window(data, view):
             html.Div([kanban_card(item, "list") for item in items], className="sidebar-window-grid") if items else html.P("Nenhuma pendência encontrada."),
         ])
     letters = data.get("letters", [])
+    def linked_issues(letter):
+        try:
+            return json.loads(letter.get("linked_issues") or "[]")
+        except (ValueError, TypeError):
+            return []
     return html.Div([
         html.Div([html.Article([
             badge(letter["status"], letter["tone"]), html.H3(letter["title"]),
             html.Dl([
-                *[html.Div([html.Dt(label), html.Dd(letter.get(field))], className="letter-detail")
-                  for label, field in (("Chave Jira", "key"), ("Número da carta", "letter_number"),
-                                       ("Processo / SEI", "process"), ("Relator", "reporter"),
-                                       ("Frente", "front"), ("Ponto focal", "owner"),
+                *[html.Div([html.Dt(label), html.Dd((letter.get(field) or "Não informado") if field == "owner" else letter.get(field))], className="letter-detail")
+                  for label, field in (("Chave Jira", "key"), ("Tipo", "category"), ("Número da carta", "letter_number"),
+                                       ("Processo / SEI", "process"), ("Responsável", "owner"),
+                                       ("Frente", "front"),
                                        ("Participantes", "participants"), ("Recebimento", "received_date"),
                                        ("Data de envio", "sent_date"),
                                        ("Envio previsto", "planned_send"), ("Prazo regulatório", "regulatory_deadline"))
-                  if letter.get(field)]
+                  if letter.get(field) or field == "owner"]
             ], className="letter-details"),
             html.Div([
                 html.A(["Abrir carta no Jira ", icon("fa-arrow-up-right-from-square")],
@@ -704,9 +710,18 @@ def sidebar_window(data, view):
                        href=letter["sei_url"], target="_blank", rel="noopener noreferrer",
                        className="issue-jira-link") if letter.get("sei_url") else None,
             ], className="letter-links"),
+            html.Div([
+                html.H4("Tickets vinculados"),
+                *[html.A([html.Strong(issue["key"]),
+                          html.Span(issue.get("title") or "Abrir ticket")],
+                         href=f"{JIRA_BASE_URL}/browse/{quote(issue['key'], safe='')}",
+                         target="_blank", rel="noopener noreferrer", className="letter-linked-issue")
+                  for issue in linked_issues(letter) if issue.get("key")]
+            ], className="letter-linked-issues") if linked_issues(letter) else None,
         ], className="letter-window-card", **{"data-letter-title": letter["title"],
                                              "data-letter-key": letter.get("key") or "",
-                                             "data-letter-process": letter.get("process") or ""}) for letter in letters], className="sidebar-window-grid") if letters else
+                                             "data-letter-process": letter.get("process") or "",
+                                             "data-letter-category": letter.get("category") or ""}) for letter in letters], className="sidebar-window-grid") if letters else
         html.P("Nenhum registro foi encontrado no conector Jira de Cartas."),
     ])
 
@@ -970,6 +985,13 @@ def dashboard_layout(data):
                            className="visually-hidden"),
                 dbc.Input(id="letters-dialog-search", type="search", placeholder="Buscar título, chave ou número do processo",
                           autoComplete="off"),
+                html.Label("Tipo de carta", htmlFor="letters-dialog-category", className="visually-hidden"),
+                html.Select([
+                    html.Option("Todos os tipos", value=""),
+                    html.Option("Regra", value="REGRA"),
+                    html.Option("PdC", value="PDC"),
+                    html.Option("Regra e PdC", value="REGRA e PDC"),
+                ], id="letters-dialog-category", **{"aria-label": "Tipo de carta"}),
             ], className="letters-dialog-toolbar"),
             html.P("Nenhuma carta encontrada para esta pesquisa.", id="letters-dialog-empty", hidden=True,
                    className="letters-dialog-empty"),

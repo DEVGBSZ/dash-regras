@@ -19,6 +19,13 @@ from refresh_status import read_status, save_status
 
 
 class RefreshTests(unittest.TestCase):
+    def setUp(self):
+        # Estes testes exercitam persistencia e concorrencia; a hierarquia
+        # de Cartas e verificada separadamente sem consultar o Jira real.
+        patcher = patch.object(sync_jira, "_filter_active_letters", side_effect=lambda frame: frame)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
     def test_railway_volume_is_default_for_generated_data(self):
         with patch.dict(os.environ, {"RAILWAY_VOLUME_MOUNT_PATH": "/data"}, clear=True):
             self.assertEqual(data_paths.snapshot_path(), Path("/data/jira_snapshot.duckdb"))
@@ -70,7 +77,7 @@ class RefreshTests(unittest.TestCase):
             with patch.object(sync_jira, "SNAPSHOT_PATH", path), \
                  patch.object(sync_jira, "get_feed_configuration", side_effect=configuration), \
                  patch.object(sync_jira, "_fetch_entity", return_value=pd.DataFrame([{
-                     "chave": "CARTA-1", "resumo": "Carta de teste",
+                     "chave": "CARTA-1", "resumo": "Carta de teste", "tipo_de_item": "Carta Recebida",
                      "numero_do_processo": "03020.123456/2026-01",
                  }])):
                 report = sync_jira.sync_snapshot()
@@ -104,6 +111,36 @@ class RefreshTests(unittest.TestCase):
             self.assertEqual(report["cartas"]["state"], "ok")
             self.assertEqual(report["regras"]["state"], "ok")
             self.assertEqual(report["procedimentos"]["state"], "ok")
+
+    def test_failed_issues_does_not_query_other_entities_of_same_feed(self):
+        with tempfile.TemporaryDirectory() as directory:
+            calls = []
+
+            def fetch(entity, url, callback, max_empty_pages):
+                calls.append((url, entity))
+                if url == "regras" and entity == "Issues":
+                    raise RuntimeError("Paginação de 'Issues' retornou páginas vazias consecutivas.")
+                return pd.DataFrame([{"chave": f"{url}-1"}])
+
+            with patch.object(sync_jira, "SNAPSHOT_PATH", Path(directory) / "snapshot.duckdb"), \
+                 patch.object(sync_jira, "get_feed_configuration", side_effect=lambda feed: (feed, None)), \
+                 patch.object(sync_jira, "_fetch_entity", side_effect=fetch):
+                report = sync_jira.sync_snapshot()
+            self.assertEqual(report["regras"]["state"], "stale")
+            self.assertEqual([entity for feed, entity in calls if feed == "regras"], ["Issues"])
+
+    def test_all_feeds_empty_keep_snapshot_and_report_each_failure(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "snapshot.duckdb"
+            with patch.object(sync_jira, "SNAPSHOT_PATH", path), \
+                 patch.object(sync_jira, "get_feed_configuration", side_effect=lambda feed: (feed, None)):
+                with patch.object(sync_jira, "_fetch_entity", return_value=pd.DataFrame([{"chave": "CARTA-1"}])):
+                    sync_jira.sync_snapshot()
+                before = path.read_bytes()
+                with patch.object(sync_jira, "_fetch_entity", side_effect=RuntimeError("Paginação de 'Issues' retornou páginas vazias consecutivas.")):
+                    report = sync_jira.sync_snapshot()
+            self.assertEqual(before, path.read_bytes())
+            self.assertTrue(all(report[feed]["state"] == "stale" for feed in ("regras", "procedimentos", "cartas")))
 
     def test_empty_letters_feed_clears_previous_cards(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -168,6 +205,23 @@ class RefreshTests(unittest.TestCase):
             etl.fetch_odata_entity("Issues", EmptySession(),
                                    feed_base_url="https://example.test/feed",
                                    max_consecutive_empty_pages=3)
+
+
+class LetterInitiativeTests(unittest.TestCase):
+    def test_history_letters_are_excluded(self):
+        frame = pd.DataFrame([
+            {"chave": "CARTA-1", "resumo": "Carta ativa"},
+            {"chave": "CARTA-36", "resumo": "Carta historica"},
+        ])
+        with patch.dict(os.environ, {"ATLASSIAN_EMAIL": "test@example.com", "ATLASSIAN_API_TOKEN": "test"}), \
+             patch.object(sync_jira, "_active_letter_details", return_value={"CARTA-1": {}}):
+            result = sync_jira._filter_active_letters(frame)
+        self.assertEqual(result["chave"].tolist(), ["CARTA-1"])
+
+    def test_without_jira_credentials_uses_appfire_source_filter(self):
+        with patch.dict(os.environ, {"ATLASSIAN_EMAIL": "", "ATLASSIAN_API_TOKEN": ""}):
+            frame = pd.DataFrame({"chave": ["CARTA-1"]})
+            self.assertEqual(sync_jira._filter_active_letters(frame)["chave"].tolist(), ["CARTA-1"])
 
 
 if __name__ == "__main__":

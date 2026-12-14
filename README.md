@@ -24,7 +24,9 @@ python -m venv .venv
 .\.venv\Scripts\python.exe .\app.py
 ```
 
-A aplicação fica disponível em `http://127.0.0.1:8060`.
+A aplicação fica disponível em `http://127.0.0.1:8060`. Ao iniciar com
+`app.py`, digite `r` e Enter no mesmo terminal para reiniciar, ou `q` e Enter
+para encerrar.
 
 Para iniciar com reinício pelo terminal, use:
 
@@ -74,12 +76,18 @@ No PowerShell, dentro desta pasta, execute:
 .\.venv\Scripts\python.exe .\consultar_cartas.py
 ```
 
-O comando mostra chave, título, status, número da carta, processo/SEI, relator,
+O comando mostra chave, título, status, número da carta, processo/SEI, responsável,
 recebimento e data de envio diretamente do conector Appfire de Cartas. Campos vazios ou não exportados aparecem
 como `[não exportado]`. Ele não altera o snapshot do dashboard. Se o Appfire continuar
 enviando páginas vazias, a consulta informa que não foi concluída; não interpreta
 isso como ausência de cartas. Para investigar mais páginas, use
 `--max-empty-pages 12 --max-wait 180`.
+
+Se os três conectores começarem a devolver páginas vazias com `@odata.nextLink`,
+o problema está na extração do Appfire. No editor de cada conector, marque
+**Do not use cache for next refresh**, salve e tente a sincronização novamente.
+O dashboard preserva o último snapshot válido e interrompe cedo as consultas
+dependentes de um feed cuja tabela `Issues` falhou.
 
 ## Dados e segurança
 
@@ -96,6 +104,13 @@ do processo está em **Link do SEI**. Para cartas enviadas, selecione também
 **Envio da Carta** (tipo data) no Appfire. O dashboard só exibe a data de envio
 quando esse campo contém um valor no Jira. Depois de alterar a seleção de campos,
 salve o conector e execute `consultar_cartas.py` para conferir o retorno.
+
+Quando o Appfire exporta o responsável vazio, a sincronização consulta o responsável
+diretamente no Jira, desde que `ATLASSIAN_EMAIL` e `ATLASSIAN_API_TOKEN` estejam
+configurados no ambiente em que o dashboard roda. Sem essas credenciais, a ficha
+indica **Não informado**; o nome do relator não substitui o responsável.
+Essa mesma consulta traz os tickets vinculados à carta e mostra seus links na ficha
+quando o Jira registra vínculos. Cartas sem vínculos não exibem essa seção.
 
 Ao clicar em **Atualizar dados**, o mesmo processo atualiza os três conectores Jira e as equipes autorizadas.
 Se uma fonte falhar, as demais continuam sendo atualizadas e o último conjunto válido
@@ -131,3 +146,18 @@ da última atualização bem-sucedida, e uma falha na tentativa mais recente é 
 O serviço usa um único processo Gunicorn. Caso seja necessário aumentar o número de
 processos ou réplicas, mova o agendamento e o estado compartilhado para um coordenador
 externo antes da mudança para evitar sincronizações simultâneas.
+
+## Filtro da iniciativa de Cartas
+
+Para excluir as cartas da iniciativa Histórico já na origem, configure a JQL do conector Appfire de Cartas como:
+
+```jql
+project = CARTA AND issuekey in portfolioChildIssuesOf("CARTA-15") AND issuetype in ("Carta Recebida", "Carta Enviada")
+```
+
+CARTA-15 é a iniciativa Controle de Processos. O dashboard confirma a hierarquia no Jira quando `ATLASSIAN_EMAIL` e `ATLASSIAN_API_TOKEN` estão configurados. Sem essas credenciais, ele usa o recorte definido no conector Appfire.
+
+Para filtrar as cartas por Regra, PdC ou Regra e PdC, selecione também o campo
+personalizado **Tipo** (`customfield_10159`) na seção **Custom** do conector.
+**Tipo de item** é outro campo e deve continuar selecionado para distinguir
+Cartas Recebidas e Enviadas dos épicos.

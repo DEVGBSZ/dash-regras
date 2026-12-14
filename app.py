@@ -1,5 +1,6 @@
 """Tela principal com dados reais do Jira e avisos para campos indisponiveis."""
 
+import os
 from pathlib import Path
 
 import dash_bootstrap_components as dbc
@@ -120,4 +121,8 @@ start_automatic_refresh()
 
 
 if __name__ == "__main__":
-    app.run(debug=False, host="0.0.0.0", port=8060)
+    if os.environ.get("DASHBOARD_RESTART_CHILD") == "1":
+        app.run(debug=False, host="0.0.0.0", port=8060)
+    else:
+        from rodar_dashboard import main
+        main()

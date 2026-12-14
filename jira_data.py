@@ -274,7 +274,8 @@ def _load(path, modified):
                 stamp, report = con.execute("SELECT CAST(synced_at AS VARCHAR), report FROM snapshot_meta LIMIT 1").fetchone()
                 result["synced_at"] = date_value(stamp)
                 result["feeds"] = json.loads(report)
-                result["letters"] = rows(con, "cartas_issues", tables)
+                result["letters"] = [letter for letter in rows(con, "cartas_issues", tables)
+                                     if letter.get("type") in {"Carta Recebida", "Carta Enviada"}]
                 feeds = [(feed, feed + "_") for feed in ("regras", "procedimentos")
                          if result["feeds"].get(feed, {}).get("state") != "not_configured"]
             else:

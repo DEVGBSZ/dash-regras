@@ -24,13 +24,72 @@ PROCEDURES_ENTITIES = {key: ENTITIES[key] for key in ("issues", "history")}
 LETTERS_ENTITIES = {"issues": "Issues"}
 FEED_ENTITIES = {"regras": ENTITIES, "procedimentos": PROCEDURES_ENTITIES,
                  "cartas": LETTERS_ENTITIES}
+LETTERS_INITIATIVE_KEY = "CARTA-15"  # Controle de Processos
+
+
+def _active_letter_details(email, token, site):
+    """Consulta cartas e campos adicionais em uma unica busca paginada no Jira."""
+    jql = (f'project = CARTA AND issuekey in portfolioChildIssuesOf("{LETTERS_INITIATIVE_KEY}") '
+           'AND issuetype in ("Carta Recebida", "Carta Enviada")')
+    details = {}
+    page_token = None
+    with requests.Session() as session:
+        while True:
+            params = {"jql": jql, "fields": "key,assignee,issuelinks,customfield_10159", "maxResults": 100}
+            if page_token:
+                params["nextPageToken"] = page_token
+            response = session.get(
+                f"{site}/rest/api/3/search/jql", params=params,
+                auth=(email, token), headers={"Accept": "application/json"}, timeout=20,
+            )
+            response.raise_for_status()
+            page = response.json()
+            for issue in page.get("issues", []):
+                if issue.get("key"):
+                    details[issue["key"]] = issue.get("fields") or {}
+            if page.get("isLast", True):
+                return details
+            page_token = page.get("nextPageToken")
+            if not page_token:
+                raise ValueError("Pagina do Jira sem token de continuacao")
+
+
+def _filter_active_letters(frame):
+    email = os.environ.get("ATLASSIAN_EMAIL", "").strip()
+    token = os.environ.get("ATLASSIAN_API_TOKEN", "").strip()
+    if not email or not token:
+        # No computador local, o conector Appfire deve ter a JQL restrita.
+        # Sem credenciais Jira nao ha como confirmar a iniciativa de cada issue.
+        return frame
+    site = os.environ.get("ATLASSIAN_JIRA_SITE", "https://centraldeservicosccee.atlassian.net").rstrip("/")
+    details = _active_letter_details(email, token, site)
+    key_column = next((column for column in ("chave", "issue_key", "key") if column in frame), None)
+    if key_column is None:
+        raise ValueError("Feed de Cartas sem chave Jira")
+    filtered = frame.loc[frame[key_column].isin(details)].copy()
+    for index, key in filtered[key_column].items():
+        fields = details[key]
+        assignee = (fields.get("assignee") or {}).get("displayName")
+        if assignee:
+            filtered.at[index, "responsavel_name"] = assignee
+        category = fields.get("customfield_10159") or {}
+        if category.get("value"):
+            filtered.at[index, "tipo_carta"] = category["value"]
+        links = []
+        for link in fields.get("issuelinks") or []:
+            related = link.get("outwardIssue") or link.get("inwardIssue") or {}
+            if related.get("key"):
+                links.append({"key": related["key"], "title": related.get("fields", {}).get("summary") or ""})
+        filtered.at[index, "linked_issues"] = json.dumps(links, ensure_ascii=False)
+    return filtered
 
 
 def _fetch_entity(entity, url, progress_callback=None, max_empty_pages=12):
     with requests.Session() as session:
         return fetch_odata_entity(
             entity, session, progress_callback=progress_callback, feed_base_url=url,
-            max_seconds=90, max_consecutive_empty_pages=max_empty_pages,
+            max_seconds=45 if entity == "Issues" else 90,
+            max_consecutive_empty_pages=max_empty_pages,
         )
 
 
@@ -95,38 +154,53 @@ def sync_snapshot(progress_callback=None):
             fraction = min(0.9, page / (page + 4))
             progress(f"{feed_name}: {event.get('message', 'consultando pagina')}", fraction)
 
-        # Agenda uma entidade de cada feed por vez, incluindo Cartas desde o inicio.
-        entity_lists = {feed: list(entities.items()) for feed, entities in FEED_ENTITIES.items()}
-        jobs = {}
-        for index in range(max(map(len, entity_lists.values()))):
-            for feed, entities in entity_lists.items():
-                if feed not in configured or index >= len(entities):
-                    continue
-                table, entity = entities[index]
-                callback = lambda event, name=feed: page_progress(event, name)
-                future = pool.submit(_fetch_entity, entity, configured[feed], callback,
-                                     6 if feed == "cartas" else 12)
-                jobs[future] = (feed, table, entity)
+        def collect(jobs):
+            nonlocal completed
+            for future in as_completed(jobs):
+                feed, table, entity = jobs[future]
+                try:
+                    frame = future.result()
+                    if feed == "cartas" and table == "issues":
+                        frame = normalize_letters(_filter_active_letters(frame))
+                    counts_by_feed[feed][table] = len(frame)
+                    if len(frame.columns):
+                        frames[f"{feed}_{table}"] = frame
+                except Exception as error:
+                    # Nao registrar excecoes HTTP que possam conter a URL autenticada.
+                    errors_by_feed[feed].append(table)
+                    error_reasons[feed][table] = (
+                        "empty_pagination" if "páginas vazias consecutivas" in str(error) else
+                        "timeout" if isinstance(error, TimeoutError) else "fetch_failed"
+                    )
+                    print(f"Nao foi possivel ler {feed}/{table}.")
+                completed += 1
+                progress(f"{feed}: {entity} concluido.")
 
-        for future in as_completed(jobs):
-            feed, table, entity = jobs[future]
-            try:
-                frame = future.result()
-                if feed == "cartas" and table == "issues":
-                    frame = normalize_letters(frame)
-                counts_by_feed[feed][table] = len(frame)
-                if len(frame.columns):
-                    frames[f"{feed}_{table}"] = frame
-            except Exception as error:
-                # Nao registrar excecoes HTTP que possam conter a URL autenticada.
-                errors_by_feed[feed].append(table)
-                error_reasons[feed][table] = (
-                    "empty_pagination" if "páginas vazias consecutivas" in str(error) else
-                    "timeout" if isinstance(error, TimeoutError) else "fetch_failed"
-                )
-                print(f"Nao foi possivel ler {feed}/{table}.")
-            completed += 1
-            progress(f"{feed}: {entity} concluido.")
+        # Primeiro verifica Issues em cada conector. Sem Issues, as outras
+        # entidades nao conseguem atualizar o feed e so prolongam a falha.
+        issue_jobs = {}
+        for feed in configured:
+            callback = lambda event, name=feed: page_progress(event, name)
+            future = pool.submit(_fetch_entity, "Issues", configured[feed], callback, 6)
+            issue_jobs[future] = (feed, "issues", "Issues")
+        collect(issue_jobs)
+
+        other_jobs = {}
+        for feed, entities in FEED_ENTITIES.items():
+            if feed not in configured:
+                continue
+            if errors_by_feed[feed] or (not counts_by_feed[feed].get("issues") and feed != "cartas"):
+                skipped = len(entities) - 1
+                completed += skipped
+                progress(f"{feed}: Issues indisponivel; {skipped} entidades ignoradas.")
+                continue
+            for table, entity in entities.items():
+                if table == "issues":
+                    continue
+                callback = lambda event, name=feed: page_progress(event, name)
+                future = pool.submit(_fetch_entity, entity, configured[feed], callback, 12)
+                other_jobs[future] = (feed, table, entity)
+        collect(other_jobs)
 
     for feed, entities in FEED_ENTITIES.items():
         if feed not in configured:
@@ -153,6 +227,10 @@ def sync_snapshot(progress_callback=None):
                         "errors": errors, "synced_at": (previous_stamps.get(feed) if errors else
                                                           datetime.now(timezone.utc).isoformat())}
     if not successful_feeds:
+        if SNAPSHOT_PATH.exists():
+            if progress_callback:
+                progress_callback("Appfire indisponivel; bases anteriores preservadas.", total, total)
+            return report
         raise RuntimeError("Nenhum feed Jira pôde ser atualizado; base anterior preservada.")
     SNAPSHOT_PATH.parent.mkdir(parents=True, exist_ok=True)
     descriptor, temporary_name = tempfile.mkstemp(prefix="jira_snapshot_", suffix=".duckdb", dir=SNAPSHOT_PATH.parent)

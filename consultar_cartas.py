@@ -51,7 +51,7 @@ def main():
             ("Status", letter["status"] if letter["status"] != "Status não informado" else None),
             ("Número da carta", letter["letter_number"]),
             ("Processo / SEI", letter["process"]),
-            ("Relator", letter["reporter"]),
+            ("Responsável", letter["owner"]),
             ("Recebimento", letter["received_date"]),
             ("Data de envio", letter["sent_date"]),
         )
@@ -69,4 +69,8 @@ if __name__ == "__main__":
         sys.exit(1)
     except (RuntimeError, TimeoutError, ValueError) as error:
         print(f"Consulta não concluída: {error}", file=sys.stderr)
+        if "páginas vazias consecutivas" in str(error):
+            print("O Appfire não entregou registros e continuou indicando outras páginas. "
+                  "No conector de Cartas, marque 'Do not use cache for next refresh', "
+                  "salve e execute a consulta novamente.", file=sys.stderr)
         sys.exit(1)

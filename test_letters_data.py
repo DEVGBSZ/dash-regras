@@ -1,10 +1,12 @@
 """Cobertura da migração das cartas para o conector Jira."""
 
 import unittest
+from unittest.mock import patch
 
 import pandas as pd
 
 from letters_data import normalize_letters
+from sync_jira import _filter_active_letters
 
 
 class LettersDataTests(unittest.TestCase):
@@ -30,7 +32,7 @@ class LettersDataTests(unittest.TestCase):
         self.assertEqual(letter["letter_number"], "0504447")
         self.assertEqual(letter["reporter"], "Gabriel Souza Pereira da Silva")
         self.assertIsNone(letter["owner"])
-        self.assertIn("Relator: Gabriel", letter["description"])
+        self.assertNotIn("Relator:", letter["description"])
         self.assertEqual(letter["tone"], "blue")
         self.assertEqual(letter["planned_send"], "11/12/2026")
 
@@ -59,6 +61,32 @@ class LettersDataTests(unittest.TestCase):
     def test_unsafe_sei_link_is_not_displayed(self):
         frame = pd.DataFrame([{"chave": "CARTA-4", "link_do_sei": "javascript:alert(1)"}])
         self.assertIsNone(normalize_letters(frame).to_dict(orient="records")[0]["sei_url"])
+
+    def test_active_initiative_adds_type_owner_and_links_in_one_jira_search(self):
+        raw = pd.DataFrame([{"chave": "CARTA-1", "tipo_de_item": "Carta Recebida"},
+                            {"chave": "CARTA-36", "tipo_de_item": "Carta Enviada"}])
+        details = {"CARTA-1": {"assignee": {"displayName": "Matheus Prado"},
+                               "customfield_10159": {"value": "REGRA"},
+                               "issuelinks": [{"outwardIssue": {"key": "REGRA-1", "fields": {"summary": "Demanda vinculada"}}}]}}
+        with patch.dict("os.environ", {"ATLASSIAN_EMAIL": "user@example.com", "ATLASSIAN_API_TOKEN": "token"}), \
+             patch("sync_jira._active_letter_details", return_value=details):
+            letters = normalize_letters(_filter_active_letters(raw))
+        self.assertEqual(letters["key"].tolist(), ["CARTA-1"])
+        self.assertEqual(letters.iloc[0]["owner"], "Matheus Prado")
+        self.assertEqual(letters.iloc[0]["category"], "REGRA")
+        self.assertIn("REGRA-1", letters.iloc[0]["linked_issues"])
+
+    def test_epics_are_not_shown_as_letters(self):
+        frame = pd.DataFrame([{"chave": "CARTA-24", "tipo_de_item": "Epic"},
+                              {"chave": "CARTA-1", "tipo_de_item": "Carta Recebida"},
+                              {"chave": "CARTA-27", "tipo_de_item": "Carta Enviada"}])
+        self.assertEqual(normalize_letters(frame)["key"].tolist(), ["CARTA-1", "CARTA-27"])
+
+    def test_appfire_custom_type_is_distinct_from_issue_type(self):
+        frame = pd.DataFrame([{"chave": "CARTA-1", "tipo_de_item": "Carta Recebida", "tipo": "REGRA"}])
+        letter = normalize_letters(frame).iloc[0]
+        self.assertEqual(letter["type"], "Carta Recebida")
+        self.assertEqual(letter["category"], "REGRA")
 
 
 if __name__ == "__main__":

@@ -2,6 +2,7 @@
 
 import subprocess
 import sys
+import os
 from pathlib import Path
 
 
@@ -9,7 +10,9 @@ APP_DIR = Path(__file__).resolve().parent
 
 
 def start():
-    return subprocess.Popen([sys.executable, "-u", str(APP_DIR / "app.py")], cwd=APP_DIR)
+    env = os.environ.copy()
+    env["DASHBOARD_RESTART_CHILD"] = "1"
+    return subprocess.Popen([sys.executable, "-u", str(APP_DIR / "app.py")], cwd=APP_DIR, env=env)
 
 
 def stop(process):

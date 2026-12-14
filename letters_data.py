@@ -10,7 +10,7 @@ import pandas as pd
 
 FIELDS = ("id", "key", "title", "status", "description", "tone", "icon", "process",
           "sei_url", "letter_number", "reporter", "front", "owner", "participants", "type", "received_date", "sent_date", "planned_send",
-          "regulatory_deadline", "source")
+          "regulatory_deadline", "linked_issues", "category", "source")
 
 
 def _text(value):
@@ -69,9 +69,12 @@ def normalize_letters(frame):
         letter_number = _field(row, "numero_da_carta", "numero_de_carta", "nº_da_carta")
         reporter = _field(row, "relator_name", "relator", "reporter_name", "reporter")
         owner = _field(row, "ponto_focal", "responsavel_name", "assignee_name", "responsavel")
-        letter_type = _field(row, "tipo", "tipo_de_item", "tipo_de_carta")
+        letter_type = _field(row, "tipo_de_item", "tipo_de_carta", "issuetype")
+        if letter_type and letter_type not in {"Carta Recebida", "Carta Enviada"}:
+            continue
+        category = _field(row, "tipo_carta", "tipo", "categoria_carta")
         details = [part for part in (letter_type, f"Carta {letter_number}" if letter_number else "",
-                                    f"Relator: {reporter}" if reporter else "", process) if part]
+                                    f"Responsável: {owner}" if owner else "", process) if part]
         letters.append(dict(
             id=key, key=key, title=title, status=status,
             description=" · ".join(details), tone=_tone(status), icon="fa-envelope-open-text",
@@ -84,6 +87,8 @@ def normalize_letters(frame):
             sent_date=_date_label(_field(row, "envio_da_carta", "data_de_envio", "data_do_envio")),
             planned_send=_date_label(_field(row, "envio_previsto", "data_prevista_de_envio", "previsao_de_envio")),
             regulatory_deadline=_date_label(_field(row, "prazo_regulatorio", "prazo_regulatório")),
+            linked_issues=_field(row, "linked_issues") or None,
+            category=category or None,
             source="Jira · Cartas",
         ))
     normalized = pd.DataFrame(letters, columns=FIELDS)

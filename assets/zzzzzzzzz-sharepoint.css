@@ -28,6 +28,8 @@
 .letters-dialog-toolbar .muted { flex: 0 0 auto; margin: 0; white-space: nowrap; }
 #letters-dialog-search { flex: 0 1 320px; width: min(320px, 100%); min-height: 38px; margin-left: auto; padding: 8px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--ink); font: 12px Manrope, sans-serif; }
 #letters-dialog-search:focus { outline: 2px solid var(--navy); outline-offset: 1px; }
+#letters-dialog-category { flex: 0 0 170px; min-height: 38px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--ink); font: 12px Manrope, sans-serif; }
+#letters-dialog-category:focus { outline: 2px solid var(--navy); outline-offset: 1px; }
 .letters-dialog-empty { margin: 16px 24px 0; color: var(--muted); }
 .letters-dialog-empty[hidden], #letters-dialog .letter-window-card[hidden] { display: none; }
 .letters-dialog-body { min-height: 0; padding: 20px 24px 24px; overflow: auto; overscroll-behavior: contain; }
@@ -38,6 +40,7 @@
   .letters-dialog-header { padding: 13px 16px; }
   .letters-dialog-toolbar { flex-wrap: wrap; padding: 12px 14px 0; }
   #letters-dialog-search { flex-basis: 100%; width: 100%; margin-left: 0; }
+  #letters-dialog-category { flex: 1 1 100%; width: 100%; }
   .letters-dialog-body { padding: 14px; }
 }
 
@@ -74,6 +77,10 @@
 }
 
 .letter-links { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+.letter-linked-issues { display: grid; gap: 7px; margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--line); }
+.letter-linked-issues h4 { margin: 0; color: var(--muted); font-size: 11px; font-weight: 700; text-transform: uppercase; }
+.letter-linked-issue { display: flex; flex-wrap: wrap; gap: 6px; color: var(--navy); font-size: 12px; text-decoration: none; }
+.letter-linked-issue:hover { text-decoration: underline; }
 
 @media (max-width: 720px) {
   .letter-details {
